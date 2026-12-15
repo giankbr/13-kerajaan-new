@@ -1,0 +1,16 @@
+{
+  "name": "13-kerajaan",
+  "private": true,
+  "scripts": {
+    "dev": "pnpm -r --parallel run dev",
+    "dev:web": "pnpm --filter @13k/web dev",
+    "dev:server": "pnpm --filter @13k/server dev",
+    "build": "pnpm -r run build",
+    "test": "pnpm --filter @13k/engine test",
+    "typecheck": "pnpm -r run typecheck"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "packageManager": "pnpm@10.9.0"
+}
