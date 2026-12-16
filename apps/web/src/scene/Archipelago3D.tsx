@@ -39,12 +39,15 @@ interface AttackFx {
   id: number;
 }
 
+import type { IslandPopup } from "../store/gameStore";
+
 interface Props {
   state: GameState;
   selected: TerritoryId | null;
   attackFrom: TerritoryId | null;
   capturedFlash: TerritoryId | null;
   attackFx: AttackFx | null;
+  islandPopup: IslandPopup | null;
   onSelect: (id: TerritoryId) => void;
 }
 
@@ -306,6 +309,7 @@ export function Archipelago3D({
   attackFrom,
   capturedFlash,
   attackFx,
+  islandPopup,
   onSelect,
 }: Props) {
   const neighbors =
@@ -363,6 +367,23 @@ export function Archipelago3D({
         ))}
 
         {attackFx && <AttackProjectile key={attackFx.id} fx={attackFx} />}
+
+        {islandPopup && (
+          <Html
+            position={[
+              ISLAND_POSITIONS[islandPopup.territoryId][0],
+              2.6,
+              ISLAND_POSITIONS[islandPopup.territoryId][2],
+            ]}
+            center
+            zIndexRange={[12, 18]}
+            style={{ pointerEvents: "none" }}
+          >
+            <div className="anim-fade-up rounded-sm border border-gold bg-ink/95 px-2.5 py-1 text-xs font-bold whitespace-nowrap text-gold-bright shadow-xl">
+              {islandPopup.text}
+            </div>
+          </Html>
+        )}
 
         <OrbitControls
           enableDamping

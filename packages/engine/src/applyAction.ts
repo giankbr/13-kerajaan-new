@@ -1,5 +1,7 @@
 import { resolveBattle, totalTroops } from "./combat.js";
 import { checkWinner, territoriesOwnedBy } from "./createGame.js";
+import { growNeutrals, runTurnStart } from "./dynamics.js";
+import { incomeForTerritory } from "./economy.js";
 import { emptyArmy } from "./map.js";
 import type {
   ApplyResult,
@@ -13,7 +15,9 @@ import type {
 import {
   ALL_UNITS,
   BUILD_COST,
+  MAX_BONUS_AP,
   MAX_BUILDING_LEVEL,
+  MAX_REWARD_GOLD,
   POLITICS_COST,
   UNIT_COST,
 } from "./types.js";
@@ -45,12 +49,7 @@ function ownedTerritory(
 }
 
 function incomeFor(t: Territory, player?: Player): number {
-  const gross = 20 + t.population * 0.18 + t.buildings.market * 16;
-  const afterCorruption = gross * (1 - t.corruption / 100);
-  let total = afterCorruption;
-  if (player?.characterId === "nusa") total *= 1.2;
-  if (player?.characterId === "maluku") total += 15;
-  return Math.max(10, Math.floor(total));
+  return incomeForTerritory(t, player);
 }
 
 function processTraining(t: Territory, events: GameEvent[]): void {
@@ -79,12 +78,14 @@ function advanceTurn(state: GameState, events: GameEvent[]): void {
   }
   if (wrapped || nextIdx === 0) {
     state.turn += 1;
+    growNeutrals(state);
   }
 
   state.activePlayerId = order[nextIdx];
+  const activePlayer = getPlayer(state, state.activePlayerId);
+  state.ap = (state.maxAp ?? 2) + (activePlayer?.bonusAp ?? 0);
   state.actionTaken = false;
 
-  const activePlayer = getPlayer(state, state.activePlayerId);
   let goldGain = 0;
   for (const id of territoriesOwnedBy(state, state.activePlayerId)) {
     const t = state.territories[id];
@@ -95,6 +96,7 @@ function advanceTurn(state: GameState, events: GameEvent[]): void {
     goldGain += gain;
   }
   events.push({ type: "income", playerId: state.activePlayerId, gold: goldGain });
+  runTurnStart(state, state.activePlayerId, events);
   events.push({ type: "turnStart", playerId: state.activePlayerId, turn: state.turn });
 }
 
@@ -107,10 +109,17 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
 
   const actor = getPlayer(next, action.playerId);
 
+  function spendAp(): string | null {
+    if (next.ap <= 0) return "Aksi habis — klik Akhiri Turn";
+    next.ap -= 1;
+    next.actionTaken = next.ap <= 0;
+    return null;
+  }
+
   switch (action.type) {
     case "recruit":
     case "special": {
-      if (next.actionTaken) return { state, events: [], error: "Sudah beraksi giliran ini" };
+      if (next.ap <= 0) return { state, events: [], error: "Aksi habis — klik Akhiri Turn" };
       const tOrErr = ownedTerritory(next, action.playerId, action.territoryId);
       if (typeof tOrErr === "string") return { state, events: [], error: tOrErr };
       const t = tOrErr;
@@ -132,7 +141,7 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
 
       t.gold -= cost;
       t.army[action.unit] += action.amount;
-      next.actionTaken = true;
+      spendAp();
       events.push({
         type: "recruit",
         playerId: action.playerId,
@@ -145,7 +154,7 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
     }
 
     case "train": {
-      if (next.actionTaken) return { state, events: [], error: "Sudah beraksi giliran ini" };
+      if (next.ap <= 0) return { state, events: [], error: "Aksi habis — klik Akhiri Turn" };
       const tOrErr = ownedTerritory(next, action.playerId, action.territoryId);
       if (typeof tOrErr === "string") return { state, events: [], error: tOrErr };
       const t = tOrErr;
@@ -161,7 +170,7 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
       t.army[action.unit] -= action.amount;
       const bonus = Math.max(1, Math.floor(action.amount * 0.3));
       t.training = { unit: action.unit, amount: action.amount + bonus };
-      next.actionTaken = true;
+      spendAp();
       events.push({
         type: "train",
         playerId: action.playerId,
@@ -173,7 +182,7 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
     }
 
     case "build": {
-      if (next.actionTaken) return { state, events: [], error: "Sudah beraksi giliran ini" };
+      if (next.ap <= 0) return { state, events: [], error: "Aksi habis — klik Akhiri Turn" };
       const tOrErr = ownedTerritory(next, action.playerId, action.territoryId);
       if (typeof tOrErr === "string") return { state, events: [], error: tOrErr };
       const t = tOrErr;
@@ -184,7 +193,7 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
         t.gold -= cost;
         t.corruption = Math.max(0, t.corruption - 10);
         t.loyalty = Math.min(100, t.loyalty + 8);
-        next.actionTaken = true;
+        spendAp();
         events.push({
           type: "build",
           playerId: action.playerId,
@@ -201,7 +210,7 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
       if (t.gold < cost) return { state, events: [], error: "Emas tidak cukup" };
       t.gold -= cost;
       t.buildings[action.building] = level + 1;
-      next.actionTaken = true;
+      spendAp();
       events.push({
         type: "build",
         playerId: action.playerId,
@@ -213,7 +222,7 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
     }
 
     case "politics": {
-      if (next.actionTaken) return { state, events: [], error: "Sudah beraksi giliran ini" };
+      if (next.ap <= 0) return { state, events: [], error: "Aksi habis — klik Akhiri Turn" };
       const tOrErr = ownedTerritory(next, action.playerId, action.territoryId);
       if (typeof tOrErr === "string") return { state, events: [], error: tOrErr };
       const t = tOrErr;
@@ -228,7 +237,7 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
         const boost = isMinang ? 18 : 12;
         t.loyalty = Math.min(100, t.loyalty + boost);
         t.population += isMinang ? 28 : 20;
-        next.actionTaken = true;
+        spendAp();
         events.push({
           type: "politics",
           playerId: action.playerId,
@@ -247,7 +256,7 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
       }
 
       t.gold -= cost;
-      next.actionTaken = true;
+      spendAp();
 
       if (action.kind === "gossip") {
         const drop = isMinang ? 24 : 16;
@@ -303,14 +312,13 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
     }
 
     case "hunt": {
-      if (next.actionTaken) return { state, events: [], error: "Sudah beraksi giliran ini" };
+      if (next.ap <= 0) return { state, events: [], error: "Aksi habis — klik Akhiri Turn" };
       const tOrErr = ownedTerritory(next, action.playerId, action.territoryId);
       if (typeof tOrErr === "string") return { state, events: [], error: tOrErr };
       const t = tOrErr;
 
       const mult =
         actor?.characterId === "dayak" ? 2 : actor?.characterId === "sunda" ? 1.5 : 1;
-      // Deterministic roll from turn + territory population
       const roll = (next.turn * 7 + t.population) % 3;
       const gold = Math.floor((roll === 0 ? 45 : roll === 1 ? 30 : 60) * mult);
       const pop = Math.floor((roll === 1 ? 18 : 8) * mult);
@@ -323,7 +331,7 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
 
       t.gold += gold;
       t.population += pop;
-      next.actionTaken = true;
+      spendAp();
       events.push({
         type: "hunt",
         playerId: action.playerId,
@@ -336,7 +344,7 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
     }
 
     case "move": {
-      if (next.actionTaken) return { state, events: [], error: "Sudah beraksi giliran ini" };
+      if (next.ap <= 0) return { state, events: [], error: "Aksi habis — klik Akhiri Turn" };
       const fromOrErr = ownedTerritory(next, action.playerId, action.fromId);
       if (typeof fromOrErr === "string") return { state, events: [], error: fromOrErr };
       const toOrErr = ownedTerritory(next, action.playerId, action.toId);
@@ -352,7 +360,7 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
         to.army[u] += from.army[u];
         from.army[u] = 0;
       }
-      next.actionTaken = true;
+      spendAp();
       events.push({
         type: "move",
         playerId: action.playerId,
@@ -364,7 +372,7 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
     }
 
     case "attack": {
-      if (next.actionTaken) return { state, events: [], error: "Sudah beraksi giliran ini" };
+      if (next.ap <= 0) return { state, events: [], error: "Aksi habis — klik Akhiri Turn" };
       const fromOrErr = ownedTerritory(next, action.playerId, action.fromId);
       if (typeof fromOrErr === "string") return { state, events: [], error: fromOrErr };
       const from = fromOrErr;
@@ -401,7 +409,7 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
         to.army = battle.defRemaining;
       }
 
-      next.actionTaken = true;
+      spendAp();
       events.push({
         type: "battle",
         playerId: action.playerId,
@@ -421,6 +429,33 @@ export function applyAction(state: GameState, action: GameAction): ApplyResult {
         next.winnerId = winner;
         events.push({ type: "victory", playerId: winner });
       }
+      break;
+    }
+
+    case "reward": {
+      const tOrErr = ownedTerritory(next, action.playerId, action.territoryId);
+      if (typeof tOrErr === "string") return { state, events: [], error: tOrErr };
+      const gold = Math.max(0, Math.min(MAX_REWARD_GOLD, Math.floor(action.gold)));
+      tOrErr.gold += gold;
+      const reason = action.reason.slice(0, 80);
+      events.push({
+        type: "reward",
+        playerId: action.playerId,
+        territoryId: tOrErr.id,
+        gold,
+        reason,
+      });
+      break;
+    }
+
+    case "boon": {
+      if (!actor) return { state, events: [], error: "Raja tidak ditemukan" };
+      const current = actor.bonusAp ?? 0;
+      if (current >= MAX_BONUS_AP) return { state, events: [], error: "Titah sudah maksimal" };
+      actor.bonusAp = current + 1;
+      next.ap += 1;
+      next.actionTaken = false;
+      events.push({ type: "boon", playerId: action.playerId, bonusAp: actor.bonusAp });
       break;
     }
 

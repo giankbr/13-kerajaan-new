@@ -24,6 +24,8 @@ function label(e: GameEvent): string {
       return e.captured
         ? `Taklukkan ${e.toId}! (${e.atkStrength} vs ${e.defStrength})`
         : `Serangan ke ${e.toId} gagal (${e.atkStrength} vs ${e.defStrength})`;
+    case "kingdomEvent":
+      return e.summary;
     case "income":
       return `Pendapatan +${e.gold}g`;
     case "victory":

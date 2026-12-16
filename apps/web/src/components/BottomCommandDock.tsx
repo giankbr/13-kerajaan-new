@@ -5,6 +5,8 @@ import {
   SPECIAL_UNITS,
   UNIT_COST,
   UNIT_LABEL,
+  previewAttack,
+  totalTroops,
   type BuildingType,
   type GameState,
   type PoliticsType,
@@ -61,14 +63,66 @@ export function BottomCommandDock({ state, localPlayerId, selected, canAct }: Pr
   const t = selected ? state.territories[selected] : null;
   const owned = t?.ownerId === localPlayerId;
   const active = state.activePlayerId === localPlayerId;
-  const blocked = !canAct || !active || state.actionTaken || !owned || !t;
+  const blocked = !canAct || !active || state.ap <= 0 || !owned || !t;
 
   const enemyTargets = Object.values(state.territories).filter(
     (x) => x.ownerId !== localPlayerId,
   );
 
+  // Quick-Attack Preview: if player clicks a neighboring enemy/neutral island, find their strongest adjacent staging island!
+  const quickStaging =
+    t && !owned && active && state.ap > 0
+      ? t.neighbors
+          .map((nid) => state.territories[nid])
+          .filter((nt) => nt.ownerId === localPlayerId && totalTroops(nt.army) > 0)
+          .sort((a, b) => totalTroops(b.army) - totalTroops(a.army))[0] ?? null
+      : null;
+  const quickPreview =
+    quickStaging && t ? previewAttack(state, quickStaging.id, t.id) : null;
+
   return (
     <div className="flex flex-col items-center gap-2">
+      {/* Smart 1-Click Attack Preview Bar */}
+      {quickStaging && quickPreview && t && !attackFrom && (
+        <div className="anim-fade-up flex flex-wrap items-center justify-center gap-3 rounded-sm border-2 border-red-400/80 bg-[#2b0f12]/95 px-3.5 py-2 text-xs text-parchment shadow-2xl">
+          <span>
+            Serang <strong className="text-gold-bright">{t.name}</strong> dari{" "}
+            <strong>{quickStaging.name}</strong> · Kekuatan{" "}
+            <strong className="text-gold">{quickPreview.atkStrength}</strong> vs{" "}
+            <strong className="text-red-300">{quickPreview.defStrength}</strong>
+          </span>
+          <span
+            className={`rounded-xs px-1.5 py-0.5 text-[10px] font-bold uppercase ${
+              quickPreview.odds === "high"
+                ? "bg-emerald-600/80 text-white"
+                : quickPreview.odds === "even"
+                  ? "bg-amber-600/80 text-white"
+                  : "bg-red-700/80 text-white"
+            }`}
+          >
+            {quickPreview.odds === "high"
+              ? "Peluang Tinggi"
+              : quickPreview.odds === "even"
+                ? "Seimbang"
+                : "Berisiko"}
+          </span>
+          <button
+            type="button"
+            onClick={() =>
+              dispatch({
+                type: "attack",
+                playerId: localPlayerId,
+                fromId: quickStaging.id,
+                toId: t.id,
+              })
+            }
+            className="flex items-center gap-1 rounded-xs bg-red-600 px-3 py-1 font-bold text-white hover:bg-red-500"
+          >
+            <Swords className="h-3.5 w-3.5" /> Serang Sekarang!
+          </button>
+        </div>
+      )}
+
       {/* Error / Mode Banner */}
       {(lastError || attackFrom || moveFrom) && (
         <div className="flex items-center gap-3 rounded-sm border border-gold/60 bg-ink/95 px-3 py-1 text-xs text-parchment shadow-lg">

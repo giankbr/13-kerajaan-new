@@ -3,4 +3,7 @@ export * from "./characters.js";
 export * from "./map.js";
 export * from "./combat.js";
 export * from "./createGame.js";
+export * from "./economy.js";
+export * from "./dynamics.js";
 export * from "./applyAction.js";
+export * from "./ai.js";

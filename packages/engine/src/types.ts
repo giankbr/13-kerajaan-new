@@ -62,8 +62,13 @@ export interface Player {
   color: string;
   characterId: TerritoryId;
   avatarDataUrl?: string;
+  isAi?: boolean;
   ready: boolean;
+  /** Extra actions per day earned by the king (RPG level-ups) */
+  bonusAp?: number;
 }
+
+export type SessionMode = "quick" | "epic";
 
 export interface GameConfig {
   players: Array<{
@@ -72,7 +77,10 @@ export interface GameConfig {
     color: string;
     characterId?: TerritoryId;
     avatarDataUrl?: string;
+    isAi?: boolean;
   }>;
+  /** quick = win at 7 territories (~15–25 min); epic = own all 13 */
+  sessionMode?: SessionMode;
   seed?: number;
 }
 
@@ -83,6 +91,13 @@ export interface GameState {
   territories: Record<TerritoryId, Territory>;
   winnerId: string | null;
   actionTaken: boolean;
+  ap: number;
+  maxAp: number;
+  sessionMode: SessionMode;
+  /** Territories needed to win (7 quick / 13 epic) */
+  winTarget: number;
+  /** PRNG state for kingdom events (deterministic across clients) */
+  rngSeed?: number;
   log: GameEvent[];
 }
 
@@ -101,6 +116,8 @@ export type GameAction =
   | { type: "hunt"; playerId: string; territoryId: TerritoryId }
   | { type: "move"; playerId: string; fromId: TerritoryId; toId: TerritoryId }
   | { type: "attack"; playerId: string; fromId: TerritoryId; toId: TerritoryId }
+  | { type: "reward"; playerId: string; territoryId: TerritoryId; gold: number; reason: string }
+  | { type: "boon"; playerId: string }
   | { type: "endTurn"; playerId: string };
 
 export type GameEvent =
@@ -139,7 +156,27 @@ export type GameEvent =
       highlights: string[];
     }
   | { type: "income"; playerId: string; gold: number }
+  | { type: "reward"; playerId: string; territoryId: TerritoryId; gold: number; reason: string }
+  | { type: "boon"; playerId: string; bonusAp: number }
+  | {
+      type: "kingdomEvent";
+      playerId: string | null;
+      territoryId: TerritoryId;
+      kind: KingdomEventKind;
+      good: boolean;
+      summary: string;
+    }
   | { type: "victory"; playerId: string };
+
+export type KingdomEventKind =
+  | "harvest"
+  | "festival"
+  | "hero"
+  | "plague"
+  | "earthquake"
+  | "pirates"
+  | "rebellion"
+  | "riot";
 
 export interface ApplyResult {
   state: GameState;
@@ -221,3 +258,6 @@ export const POLITICS_COST: Record<PoliticsType, number> = {
 };
 
 export const MAX_BUILDING_LEVEL = 3;
+/** Caps for exploration rewards so a client can never mint unlimited gold */
+export const MAX_REWARD_GOLD = 200;
+export const MAX_BONUS_AP = 3;

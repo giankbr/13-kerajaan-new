@@ -6,6 +6,8 @@ import { Lobby } from "./components/Lobby";
 import { OnlineSetup } from "./components/OnlineSetup";
 import { Victory } from "./components/Victory";
 import { useGameStore } from "./store/gameStore";
+import { KingSelect } from "./world/KingSelect";
+import { WorldScreen } from "./world/WorldScreen";
 
 export default function App() {
   const screen = useGameStore((s) => s.screen);
@@ -23,6 +25,10 @@ export default function App() {
       return <Lobby />;
     case "game":
       return <GameScreen />;
+    case "king-select":
+      return <KingSelect />;
+    case "world":
+      return <WorldScreen />;
     case "victory":
       return <Victory />;
     default:

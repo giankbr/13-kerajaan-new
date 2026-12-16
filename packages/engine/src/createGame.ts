@@ -7,6 +7,9 @@ export function createGame(config: GameConfig): GameState {
     throw new Error("Need 2–13 players");
   }
 
+  const sessionMode = config.sessionMode ?? "epic";
+  const winTarget = sessionMode === "quick" ? 7 : 13;
+
   const usedHomes = new Set<TerritoryId>();
   const players: Player[] = config.players.map((p, i) => {
     let charId: TerritoryId =
@@ -21,6 +24,7 @@ export function createGame(config: GameConfig): GameState {
       color: p.color || profile.color,
       characterId: charId,
       avatarDataUrl: p.avatarDataUrl,
+      isAi: Boolean(p.isAi),
       ready: true,
     };
   });
@@ -39,6 +43,11 @@ export function createGame(config: GameConfig): GameState {
     territories,
     winnerId: null,
     actionTaken: false,
+    ap: 2,
+    maxAp: 2,
+    sessionMode,
+    winTarget,
+    rngSeed: config.seed ?? Math.floor(Math.random() * 2 ** 31),
     log: [{ type: "turnStart", playerId: first.id, turn: 1 }],
   };
 }
@@ -48,11 +57,25 @@ export function territoriesOwnedBy(state: GameState, playerId: string): Territor
 }
 
 export function checkWinner(state: GameState): string | null {
+  const target = state.winTarget ?? 13;
+  let bestId: string | null = null;
+  let bestCount = 0;
+
+  for (const p of state.players) {
+    const count = territoriesOwnedBy(state, p.id).length;
+    if (count > bestCount) {
+      bestCount = count;
+      bestId = p.id;
+    }
+  }
+
+  if (bestId && bestCount >= target) return bestId;
+
+  // Full domination still wins even if winTarget somehow higher
   const owners = new Set(
     ALL_TERRITORY_IDS.map((id) => state.territories[id].ownerId).filter(Boolean),
   );
-  if (owners.size === 1) {
-    return [...owners][0] as string;
-  }
+  if (owners.size === 1) return [...owners][0] as string;
+
   return null;
 }

@@ -135,6 +135,10 @@ export function applyRoomAction(
   action: GameAction,
 ): { error?: string } {
   if (!room.state) return { error: "Game belum mulai" };
+  // Exploration rewards are single-player only; the server can't verify them
+  if (action.type === "reward" || action.type === "boon") {
+    return { error: "Aksi ini hanya untuk mode petualangan" };
+  }
   const result = applyAction(room.state, action);
   if (result.error) return { error: result.error };
   room.state = result.state;

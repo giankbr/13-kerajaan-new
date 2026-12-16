@@ -10,8 +10,10 @@
   --color-sea: #1a3a4a;
   --color-sea-mid: #2a5568;
   --color-ember: #c45c26;
-  --font-display: "Cormorant Garamond", Georgia, serif;
-  --font-body: "Source Sans 3", system-ui, sans-serif;
+  --color-jade: #2f9e7a;
+  --color-batik: #7a2e1f;
+  --font-display: "Fraunces", Georgia, serif;
+  --font-body: "Plus Jakarta Sans", system-ui, sans-serif;
 }
 
 html,
@@ -30,6 +32,46 @@ body {
 
 .font-display {
   font-family: var(--font-display);
+  font-optical-sizing: auto;
+  letter-spacing: -0.01em;
+}
+
+/* Stats that tick (gold, timer, xp) shouldn't jitter */
+.tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Small caps-style eyebrow labels */
+.eyebrow {
+  font-family: var(--font-body);
+  font-size: 0.6875rem;
+  font-weight: 700;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+/* Glassy dark panel used across the adventure HUD */
+.panel {
+  background: linear-gradient(180deg, rgba(20, 28, 44, 0.92), rgba(10, 16, 28, 0.94));
+  border: 1px solid rgba(228, 197, 106, 0.28);
+  box-shadow:
+    0 10px 30px rgba(0, 0, 0, 0.35),
+    inset 0 1px 0 rgba(255, 255, 255, 0.06);
+  backdrop-filter: blur(10px);
+}
+
+kbd.key {
+  display: inline-grid;
+  place-items: center;
+  min-width: 1.5rem;
+  height: 1.5rem;
+  padding: 0 0.35rem;
+  border-radius: 0.35rem;
+  border: 1px solid rgba(228, 197, 106, 0.55);
+  border-bottom-width: 3px;
+  background: #1b2438;
+  color: var(--color-gold-bright);
+  font: 700 0.75rem/1 var(--font-body);
 }
 
 @keyframes banner-in {
