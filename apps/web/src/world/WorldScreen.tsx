@@ -3,6 +3,7 @@ import {
   estimateIncomePerTurn,
   territoriesOwnedBy,
   type GameEvent,
+  type TerritoryId,
 } from "@13k/engine";
 import { BookOpen, Cloud, CloudRain, Coins, Gamepad2, LogOut, Map as MapIcon, Menu, Moon, Play, Scroll, Sun } from "lucide-react";
 import { useSettings } from "../lib/settings";
@@ -51,45 +52,144 @@ const TONE = {
   info: "border-white/20 text-parchment",
 } as const;
 
-function ControlsHint({ onClose }: { onClose: () => void }) {
+interface IntroProps {
+  onClose: () => void;
+  name: string;
+  title: string;
+  region: string;
+  trait: string;
+  traitDesc: string;
+  target: number;
+  heroId: TerritoryId;
+}
+
+/** First-run onboarding: who you are, what a day is, how to move. Three short cards. */
+function Onboarding({ onClose, name, title, region, trait, traitDesc, target, heroId }: IntroProps) {
+  const [i, setI] = useState(0);
+  const last = i === 2;
+  const next = () => (last ? onClose() : setI(i + 1));
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.code === "Enter" || e.code === "Space" || e.code === "ArrowRight") {
+        e.preventDefault();
+        e.stopPropagation();
+        setI((v) => {
+          if (v >= 2) onClose();
+          return Math.min(2, v + 1);
+        });
+      }
+      if (e.code === "ArrowLeft") setI((v) => Math.max(0, v - 1));
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [onClose]);
+
   return (
-    <div className="panel anim-fade-up pointer-events-auto absolute bottom-6 left-1/2 w-[min(92vw,560px)] -translate-x-1/2 rounded-2xl p-5">
-      <p className="eyebrow text-gold">Cara bermain</p>
-      <h3 className="font-display mt-1 text-2xl font-black">Jelajahi Dwipantara, satukan pulau-pulaunya</h3>
-      {isTouchDevice ? (
-        <ul className="mt-3 space-y-2 text-sm text-parchment-dim">
-          <li>Joystick kiri untuk jalan — dorong penuh untuk lari. Laut = otomatis berlayar.</li>
-          <li>Geser layar untuk memutar kamera, ketuk tanah untuk jalan ke sana.</li>
-          <li>Tombol emas kanan: bicara, buka peti, masuk keraton.</li>
-        </ul>
-      ) : (
-      <ul className="mt-3 grid grid-cols-2 gap-x-5 gap-y-2 text-sm text-parchment-dim">
-        <li>
-          <kbd className="key">W</kbd> <kbd className="key">A</kbd> <kbd className="key">S</kbd> <kbd className="key">D</kbd> jalan
-        </li>
-        <li>
-          <kbd className="key">Shift</kbd> lari · laut = otomatis berlayar
-        </li>
-        <li>
-          Seret mouse putar kamera · klik tanah untuk jalan
-        </li>
-        <li>
-          <kbd className="key">E</kbd> bicara / buka peti / masuk keraton
-        </li>
-        <li>
-          <kbd className="key">M</kbd> peta · <kbd className="key">J</kbd> misi
-        </li>
-        <li>
-          <kbd className="key">T</kbd> istirahat · <kbd className="key">Esc</kbd> menu
-        </li>
-      </ul>
-      )}
-      <p className="mt-3 text-sm text-parchment-dim">
-        Tiap hari kamu punya beberapa <b className="text-gold-bright">Titah</b> untuk merekrut, membangun, atau menyerbu. Saat malam, raja-raja lain bergerak.
-      </p>
-      <button type="button" onClick={onClose} className="mt-4 w-full rounded-xl bg-gold py-2.5 font-bold text-ink hover:bg-gold-bright">
-        Ayo berangkat
-      </button>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-[#070b14]/65 p-4 backdrop-blur-[3px]">
+      <div role="dialog" aria-modal="true" aria-labelledby="intro-title" className="panel anim-banner w-full max-w-lg overflow-hidden rounded-3xl">
+        <div key={i} className="anim-fade-up p-6 sm:p-8">
+          {i === 0 && (
+            <div className="flex flex-col items-center text-center">
+              <KingPortrait characterId={heroId} size={104} custom />
+              <p className="eyebrow mt-5 text-gold">
+                {title} · {region}
+              </p>
+              <h2 id="intro-title" className="font-display mt-1 text-4xl leading-tight font-black">
+                {name}
+              </h2>
+              <p className="mt-3 text-parchment-dim">
+                Tahtamu baru satu pulau. Satukan <b className="text-parchment">{target} pulau</b> Dwipantara di bawah panjimu — dengan pasukan, akal, atau hati rakyat.
+              </p>
+              <div className="mt-5 w-full rounded-2xl border border-white/10 bg-white/[0.04] p-3.5 text-left">
+                <p className="eyebrow text-gold-bright">Kemampuanmu · {trait}</p>
+                <p className="mt-0.5 text-sm text-parchment">{traitDesc}</p>
+              </div>
+            </div>
+          )}
+          {i === 1 && (
+            <div>
+              <p className="eyebrow text-gold">Satu hari di Dwipantara</p>
+              <h2 id="intro-title" className="font-display mt-1 text-3xl font-black">
+                Siang untukmu, malam untuk lawan
+              </h2>
+              <ul className="mt-5 space-y-3.5">
+                {[
+                  { Icon: Sun, t: "Jelajahi sepuasnya", d: "Jalan, berlayar, bicara dengan warga, dan cari peti harta tidak memakan Titah." },
+                  { Icon: Scroll, t: "Titah itu terbatas", d: "Merekrut, membangun, dan menyerbu memakai Titah. Kamu dapat beberapa tiap pagi." },
+                  { Icon: Moon, t: "Malam, lawan bergerak", d: "Saat hari habis atau kamu istirahat, raja-raja lain mengambil giliran." },
+                ].map(({ Icon, t, d }) => (
+                  <li key={t} className="flex gap-3.5">
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-xl bg-gold/15 text-gold">
+                      <Icon className="h-5 w-5" />
+                    </span>
+                    <span>
+                      <span className="block font-semibold text-parchment">{t}</span>
+                      <span className="block text-sm text-parchment-dim">{d}</span>
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {i === 2 && (
+            <div>
+              <p className="eyebrow text-gold">Kendali</p>
+              <h2 id="intro-title" className="font-display mt-1 text-3xl font-black">
+                Cara bergerak
+              </h2>
+              {isTouchDevice ? (
+                <ul className="mt-5 space-y-2.5 text-sm text-parchment-dim">
+                  <li>Joystick kiri untuk jalan — dorong penuh untuk lari. Masuk laut = otomatis berlayar.</li>
+                  <li>Geser layar untuk memutar kamera, ketuk tanah untuk jalan ke sana.</li>
+                  <li>Tombol emas: bicara, buka peti, masuk keraton. Tombol kecil di sebelahnya: lompat.</li>
+                </ul>
+              ) : (
+                <dl className="mt-5 grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-2.5 text-sm">
+                  {(
+                    [
+                      [["W", "A", "S", "D"], "Jalan · masuk laut otomatis berlayar"],
+                      [["Shift"], "Lari"],
+                      [["Spasi"], "Lompat"],
+                      [["E"], "Bicara, buka peti, masuk keraton, dermaga"],
+                      [["M"], "Peta"],
+                      [["J"], "Misi"],
+                      [["T"], "Istirahat (akhiri hari)"],
+                      [["Esc"], "Menu & pengaturan"],
+                    ] as Array<[string[], string]>
+                  ).map(([ks, d]) => (
+                    <div key={d} className="contents">
+                      <dt className="flex gap-1">
+                        {ks.map((k) => (
+                          <kbd key={k} className="key">
+                            {k}
+                          </kbd>
+                        ))}
+                      </dt>
+                      <dd className="text-parchment-dim">{d}</dd>
+                    </div>
+                  ))}
+                </dl>
+              )}
+              <p className="mt-4 text-sm text-parchment-dim">Seret mouse untuk memutar kamera. Ikuti panah emas di bawah layar — itu tujuan misimu.</p>
+            </div>
+          )}
+        </div>
+
+        <div className="flex items-center gap-3 border-t border-white/10 px-6 py-4 sm:px-8">
+          <div className="flex gap-1.5" aria-hidden>
+            {[0, 1, 2].map((d) => (
+              <span key={d} className={`h-1.5 rounded-full transition-all ${d === i ? "w-6 bg-gold" : "w-1.5 bg-white/25"}`} />
+            ))}
+          </div>
+          <button type="button" onClick={onClose} className="ml-auto rounded-lg px-3 py-2 text-sm text-parchment-dim hover:text-parchment">
+            Lewati
+          </button>
+          <button type="button" autoFocus onClick={next} className="rounded-xl bg-gold px-5 py-2.5 font-bold text-ink hover:bg-gold-bright">
+            {last ? "Mulai menjelajah" : "Lanjut"}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }
@@ -573,8 +673,15 @@ export function WorldScreen() {
       {w.siege && <SiegePanel state={state} meId={meId} territoryId={w.siege} onClose={w.closePanels} />}
       {lastBattle && !holdBattle && <BattleModal battle={lastBattle} state={state} onClose={dismissBattle} />}
 
-      {hint && (
-        <ControlsHint
+      {hint && ready && (
+        <Onboarding
+          name={me.name}
+          title={hero.title}
+          region={hero.region}
+          trait={hero.traitName}
+          traitDesc={hero.traitDesc}
+          target={state.winTarget}
+          heroId={heroId}
           onClose={() => {
             localStorage.setItem("13k-world-hint", "1");
             setHint(false);

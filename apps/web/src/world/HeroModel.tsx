@@ -455,6 +455,12 @@ export interface MotionState {
   turn?: number;
   /** Standing on a boat: wide stance, counter-sway */
   boat?: boolean;
+  /** Airborne: tuck the legs, lift the arms */
+  air?: boolean;
+  /** Vertical speed while airborne, stretches the body */
+  vy?: number;
+  /** 0..1 landing impact, squashes the body and decays */
+  squash?: number;
 }
 
 function Limb({
@@ -553,6 +559,23 @@ function headZ(x: number, y: number): number {
 function wrap(g: THREE.BufferGeometry, lift: number): THREE.BufferGeometry {
   const pos = g.attributes.position;
   for (let i = 0; i < pos.count; i++) pos.setZ(i, pos.getZ(i) + headZ(pos.getX(i), pos.getY(i)) + lift);
+  return g;
+}
+
+/** Closed eyelids, shown for a few frames at a time to blink */
+function blinkGeometry(tajam: boolean): THREE.BufferGeometry {
+  const key = `blink-${tajam}`;
+  const hit = geoCache.get(key);
+  if (hit) return hit;
+  const parts = [-1, 1].map((sx) => {
+    const lid = new THREE.SphereGeometry(0.0625, 14, 10);
+    lid.scale(1, tajam ? 1.0 : 1.22, 0.48);
+    lid.translate(sx * 0.098, 0.03, 0.224);
+    lid.deleteAttribute("uv");
+    return lid;
+  });
+  const g = mergeGeometries(parts)!;
+  geoCache.set(key, g);
   return g;
 }
 
@@ -722,6 +745,7 @@ function RiggedHero({
   const bank = useRef(0);
   const prevSpeed = useRef(0);
   const gaze = useRef(0);
+  const blink = useRef<THREE.Mesh>(null);
 
   useFrame(({ clock }, rawDt) => {
     const dt = Math.min(rawDt, 0.05);
@@ -806,9 +830,43 @@ function RiggedHero({
       head.current.rotation.x = -lean.current.x * 0.7;
     }
 
+    // --- Blink: a short close every few seconds, offset per character
+    if (blink.current) {
+      const cycle = 3.4 + (phaseOffset % 1.7);
+      const bt = t % cycle;
+      // occasional double blink reads as alive, not metronomic
+      blink.current.visible = bt < 0.11 || (Math.floor(t / cycle) % 3 === 0 && bt > 0.26 && bt < 0.36);
+    }
+
+    // --- Jump: stretch on the way up, tuck in the air, squash on landing
+    const air = motion?.current.air ?? false;
+    const squash = motion?.current.squash ?? 0;
+    if (body.current) {
+      const vy = motion?.current.vy ?? 0;
+      const stretch = air ? THREE.MathUtils.clamp(Math.abs(vy) * 0.014, 0, 0.12) : 0;
+      const sy = 1 + stretch - squash * 0.2;
+      body.current.scale.set(1 / Math.sqrt(sy), sy, 1 / Math.sqrt(sy));
+    }
+    if (air) {
+      if (legL.current && legR.current) {
+        legL.current.rotation.x = -0.55;
+        legR.current.rotation.x = 0.25;
+      }
+      if (kneeL.current && kneeR.current) {
+        kneeL.current.rotation.x = 1.0;
+        kneeR.current.rotation.x = 0.7;
+      }
+      if (armL.current && armR.current) {
+        armL.current.rotation.z = 0.95;
+        armR.current.rotation.z = -0.95;
+        armL.current.rotation.x = -0.4;
+        armR.current.rotation.x = -0.4;
+      }
+    }
+
     // --- Cape: follow-through. Lags the body, overshoots on stops, swings out on turns
     if (cape.current) {
-      const capeTarget = 0.08 + s * 0.3 + run * 0.25 + (boat ? 0.35 : 0);
+      const capeTarget = 0.08 + s * 0.3 + run * 0.25 + (boat ? 0.35 : 0) + (air ? 0.7 : 0);
       capeS.current.v += ((capeTarget - capeS.current.x) * 38 - capeS.current.v * 5) * dt;
       capeS.current.x += capeS.current.v * dt;
       cape.current.rotation.x = capeS.current.x + Math.sin(t * (3 + s * 4)) * (0.025 + s * 0.035);
@@ -955,6 +1013,9 @@ function RiggedHero({
               )}
               <mesh geometry={faceGeometry(look)}>
                 <meshBasicMaterial vertexColors side={THREE.DoubleSide} />
+              </mesh>
+              <mesh ref={blink} geometry={blinkGeometry(look.eyes === "tajam")} visible={false}>
+                <meshBasicMaterial color={shade(look.skin, -0.07)} />
               </mesh>
               <DomeHat look={look} />
               <group scale={1.3} position={[0, 0.085, 0]}>

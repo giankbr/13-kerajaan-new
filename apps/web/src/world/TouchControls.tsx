@@ -1,4 +1,4 @@
-import { Hand } from "lucide-react";
+import { ChevronsUp, Hand } from "lucide-react";
 import { useRef, useState, type PointerEvent } from "react";
 import { touchInput, useWorldStore } from "./worldStore";
 
@@ -62,6 +62,14 @@ export function TouchControls({ canInteract }: { canInteract: boolean }) {
           style={{ transform: `translate(${knob.x}px, ${knob.y}px)` }}
         />
       </div>
+      <button
+        type="button"
+        onPointerDown={() => (touchInput.jump = true)}
+        className="absolute right-32 bottom-8 z-30 grid h-14 w-14 touch-none place-items-center rounded-full border border-white/30 bg-black/35 text-parchment backdrop-blur-sm"
+        aria-label="Lompat"
+      >
+        <ChevronsUp className="h-6 w-6" />
+      </button>
       <button
         type="button"
         onClick={act}

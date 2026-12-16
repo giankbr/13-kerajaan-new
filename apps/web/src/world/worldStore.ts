@@ -30,7 +30,7 @@ export const player = {
 };
 
 /** Virtual joystick input from touch screens (-1..1) */
-export const touchInput = { x: 0, y: 0, active: false };
+export const touchInput = { x: 0, y: 0, active: false, jump: false };
 
 export function placePlayerAtHome(home: TerritoryId) {
   const s = ISLANDS[home];

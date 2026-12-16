@@ -607,6 +607,7 @@ function PlayerRig({ heroId, color, blocked }: { heroId: TerritoryId; color: str
   const islandRef = useRef<TerritoryId | null>(null);
   const villageRef = useRef<string | null>(null);
   const lastRot = useRef(player.rot);
+  const jump = useRef({ y: 0, v: 0, grounded: true, squash: 0, groundY: player.y });
   const trail = useRef({ on: false, water: false });
 
   useEffect(() => {
@@ -724,7 +725,31 @@ function PlayerRig({ heroId, color, blocked }: { heroId: TerritoryId; color: str
     player.onBoat = boat;
     const now = performance.now() / 1000;
     const bob = boat ? Math.sin(now * 2.4) * 0.07 : 0;
-    player.y = THREE.MathUtils.lerp(player.y, boat ? SEA_LEVEL + 0.15 + bob : ground, Math.min(1, dt * 18));
+    // Jump: Space (or the touch button) on dry land
+    const j = jump.current;
+    const wantJump = keys.has("Space") || touchInput.jump;
+    touchInput.jump = false;
+    if (wantJump && j.grounded && !boat && !blocked) {
+      j.v = 7.4;
+      j.grounded = false;
+    }
+    if (!j.grounded) {
+      j.v -= 24 * dt;
+      j.y += j.v * dt;
+      if (j.y <= 0) {
+        // harder landings squash more
+        j.squash = Math.min(1, -j.v / 9);
+        j.y = 0;
+        j.v = 0;
+        j.grounded = true;
+      }
+    }
+    j.squash *= Math.exp(-dt * 9);
+    j.groundY = THREE.MathUtils.lerp(j.groundY, boat ? SEA_LEVEL + 0.15 + bob : ground, Math.min(1, dt * 18));
+    player.y = j.groundY + j.y;
+    motion.current.air = !j.grounded;
+    motion.current.vy = j.v;
+    motion.current.squash = j.squash;
     motion.current.speed = boat ? 0 : speedNow / 6;
     motion.current.boat = boat;
     let dRot = player.rot - lastRot.current;
@@ -821,7 +846,8 @@ function PlayerRig({ heroId, color, blocked }: { heroId: TerritoryId; color: str
     player.camYaw = c.yaw;
     const h = Math.sin(c.pitch) * c.dist;
     const back = Math.cos(c.pitch) * c.dist;
-    camPos.current.set(player.x - fx * back, player.y + 1.6 + h, player.z - fz * back);
+    const camY = jump.current.groundY + jump.current.y * 0.35;
+    camPos.current.set(player.x - fx * back, camY + 1.6 + h, player.z - fz * back);
     const camGround = groundHeight(camPos.current.x, camPos.current.z);
     camPos.current.y = Math.max(camPos.current.y, camGround + 1.2, SEA_LEVEL + 1);
     // first frame, or after a fast-travel jump: cut instead of flying across the sea
@@ -831,7 +857,7 @@ function PlayerRig({ heroId, color, blocked }: { heroId: TerritoryId; color: str
       snapped.current = true;
     }
     camera.position.lerp(camPos.current, Math.min(1, dt * 6));
-    lookTarget.current.set(player.x + vel.current.x * 0.12, player.y + 1.5, player.z + vel.current.z * 0.12);
+    lookTarget.current.set(player.x + vel.current.x * 0.12, camY + 1.5, player.z + vel.current.z * 0.12);
     lookAt.current.lerp(lookTarget.current, Math.min(1, dt * 8));
     camera.lookAt(lookAt.current);
     const persp = camera as THREE.PerspectiveCamera;
@@ -985,10 +1011,14 @@ export const WorldScene = memo(function WorldScene({
   const myTurn = state.activePlayerId === state.players.find((p) => !p.isAi)?.id;
   const weather = weatherFor(state.turn);
   const q = useQuality();
+  const blockedRef = useRef(blocked);
+  blockedRef.current = blocked;
 
   useEffect(() => {
     const down = (e: KeyboardEvent) => {
       if ((e.target as HTMLElement)?.tagName === "INPUT") return;
+      // Space is jump: never let it press a focused HUD button or scroll the page
+      if (e.code === "Space" && !blockedRef.current) e.preventDefault();
       keys.add(e.code);
     };
     const up = (e: KeyboardEvent) => keys.delete(e.code);
