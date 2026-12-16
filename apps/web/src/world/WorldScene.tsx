@@ -606,6 +606,7 @@ function PlayerRig({ heroId, color, blocked }: { heroId: TerritoryId; color: str
   const clickMark = useRef<THREE.Mesh>(null);
   const islandRef = useRef<TerritoryId | null>(null);
   const villageRef = useRef<string | null>(null);
+  const lastRot = useRef(player.rot);
   const trail = useRef({ on: false, water: false });
 
   useEffect(() => {
@@ -725,6 +726,12 @@ function PlayerRig({ heroId, color, blocked }: { heroId: TerritoryId; color: str
     const bob = boat ? Math.sin(now * 2.4) * 0.07 : 0;
     player.y = THREE.MathUtils.lerp(player.y, boat ? SEA_LEVEL + 0.15 + bob : ground, Math.min(1, dt * 18));
     motion.current.speed = boat ? 0 : speedNow / 6;
+    motion.current.boat = boat;
+    let dRot = player.rot - lastRot.current;
+    while (dRot > Math.PI) dRot -= Math.PI * 2;
+    while (dRot < -Math.PI) dRot += Math.PI * 2;
+    lastRot.current = player.rot;
+    motion.current.turn = THREE.MathUtils.lerp(motion.current.turn ?? 0, dRot / Math.max(dt, 0.001), Math.min(1, dt * 8));
     trail.current.on = speedNow > (boat ? 3 : 8);
     trail.current.water = boat;
 

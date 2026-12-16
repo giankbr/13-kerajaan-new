@@ -451,6 +451,10 @@ export interface MotionState {
   speed: number;
   /** >0 while swinging a weapon / waving */
   action?: number;
+  /** Yaw rate in rad/s: banks the body and swings the cape */
+  turn?: number;
+  /** Standing on a boat: wide stance, counter-sway */
+  boat?: boolean;
 }
 
 function Limb({
@@ -712,51 +716,103 @@ function RiggedHero({
   const phase = useRef(phaseOffset);
   const smoothSpeed = useRef(0);
 
-  useFrame(({ clock }, dt) => {
+  // Springs carry weight: lean and cape overshoot and settle instead of snapping
+  const lean = useRef({ x: 0, v: 0 });
+  const capeS = useRef({ x: 0.08, v: 0 });
+  const bank = useRef(0);
+  const prevSpeed = useRef(0);
+  const gaze = useRef(0);
+
+  useFrame(({ clock }, rawDt) => {
+    const dt = Math.min(rawDt, 0.05);
     const target = motion?.current.speed ?? 0;
+    const turn = THREE.MathUtils.clamp(motion?.current.turn ?? 0, -2.5, 2.5);
+    const boat = motion?.current.boat ?? false;
     smoothSpeed.current = THREE.MathUtils.lerp(smoothSpeed.current, target, Math.min(1, dt * 10));
     const s = smoothSpeed.current;
     const t = clock.elapsedTime + phaseOffset;
-    phase.current += dt * (5.5 + s * 3.2) * Math.min(1, s * 3);
+    const run = THREE.MathUtils.clamp(s - 1, 0, 1); // 0 walk → 1 full run
+    phase.current += dt * (5.6 + run * 3.4) * Math.min(1, s * 3);
     const p = phase.current;
-    const swing = Math.min(1, s) * (0.55 + Math.max(0, s - 1) * 0.35);
+    const stride = Math.min(1, s);
+    const swing = stride * (0.55 + run * 0.3);
     const idle = s < 0.05;
 
+    // --- Primary: acceleration drives the lean (anticipation on start, recoil + settle on stop)
+    const accel = (s - prevSpeed.current) / Math.max(dt, 0.001);
+    prevSpeed.current = s;
+    const leanTarget = s * 0.09 + run * 0.12 + THREE.MathUtils.clamp(accel * 0.05, -0.22, 0.2);
+    lean.current.v += ((leanTarget - lean.current.x) * 90 - lean.current.v * 11) * dt;
+    lean.current.x += lean.current.v * dt;
+    bank.current = THREE.MathUtils.lerp(bank.current, -turn * 0.07 * Math.min(1, s + 0.2), Math.min(1, dt * 6));
+
+    // --- Legs: contact-heavy stride, higher knees when running
     if (legL.current && legR.current) {
       legL.current.rotation.x = Math.sin(p) * swing;
       legR.current.rotation.x = -Math.sin(p) * swing;
+      // sea legs: a wide, slightly bent stance
+      legL.current.rotation.z = boat ? -0.16 : 0;
+      legR.current.rotation.z = boat ? 0.16 : 0;
     }
     if (kneeL.current && kneeR.current) {
-      kneeL.current.rotation.x = Math.max(0, -Math.cos(p)) * swing * 1.2;
-      kneeR.current.rotation.x = Math.max(0, Math.cos(p)) * swing * 1.2;
+      const lift = 1.15 + run * 0.5;
+      kneeL.current.rotation.x = boat ? 0.22 : Math.max(0, -Math.cos(p)) * swing * lift;
+      kneeR.current.rotation.x = boat ? 0.22 : Math.max(0, Math.cos(p)) * swing * lift;
     }
+
+    // --- Arms trail the legs a beat (overlap), elbows fold up for the run
+    const armPhase = p - 0.35;
     const idleArm = Math.sin(t * 1.6) * 0.05;
     const act = motion?.current.action ?? 0;
     if (armL.current && armR.current) {
-      armL.current.rotation.x = -Math.sin(p) * swing * 0.9 + idleArm;
-      armR.current.rotation.x = act > 0 ? -2.2 * Math.sin(act * Math.PI) : Math.sin(p) * swing * 0.9 - idleArm;
-      armL.current.rotation.z = 0.2 + s * 0.05 + (idle ? Math.sin(t * 1.6) * 0.015 : 0);
-      armR.current.rotation.z = -0.2 - s * 0.05 - (idle ? Math.sin(t * 1.6) * 0.015 : 0);
+      armL.current.rotation.x = -Math.sin(armPhase) * swing * (0.85 + run * 0.25) + idleArm;
+      armR.current.rotation.x = act > 0 ? -2.2 * Math.sin(act * Math.PI) : Math.sin(armPhase) * swing * (0.85 + run * 0.25) - idleArm;
+      const spread = boat ? 0.42 : 0.2 + s * 0.05;
+      armL.current.rotation.z = spread + (idle ? Math.sin(t * 1.6) * 0.015 : 0);
+      armR.current.rotation.z = -spread - (idle ? Math.sin(t * 1.6) * 0.015 : 0);
     }
     if (elbowL.current && elbowR.current) {
-      elbowL.current.rotation.x = -0.22 - swing * 0.55;
-      elbowR.current.rotation.x = -0.22 - swing * 0.55;
+      const fold = -0.22 - swing * 0.5 - run * 0.75;
+      elbowL.current.rotation.x = fold - Math.max(0, -Math.sin(armPhase)) * swing * 0.4;
+      elbowR.current.rotation.x = fold - Math.max(0, Math.sin(armPhase)) * swing * 0.4;
     }
+
+    // --- Body: two bounces per stride, hips sway, dip when braking, lean into turns
     if (body.current) {
-      body.current.position.y = Math.abs(Math.sin(p)) * 0.06 * Math.min(1, s) + (idle ? Math.sin(t * 2) * 0.008 : 0);
+      const bounce = Math.abs(Math.sin(p)) * (0.055 + run * 0.045) * stride;
+      const brakeDip = Math.max(0, -lean.current.v) * 0.012;
+      const weightShift = idle ? Math.sin(t * 0.45) * 0.012 : 0;
+      body.current.position.y = bounce - brakeDip + (idle ? Math.sin(t * 2) * 0.008 : 0) - (boat ? 0.03 : 0);
+      body.current.position.x = weightShift;
+      body.current.rotation.z = bank.current + Math.sin(p) * 0.035 * stride + weightShift * 1.5;
     }
     if (torso.current) {
-      torso.current.rotation.x = s * 0.1;
-      torso.current.rotation.y = Math.sin(p) * 0.12 * Math.min(1, s);
+      torso.current.rotation.x = lean.current.x;
+      torso.current.rotation.y = Math.sin(p) * (0.12 + run * 0.08) * stride;
+      // counter the hips so the shoulders stay level
+      torso.current.rotation.z = -Math.sin(p) * 0.03 * stride + (boat ? Math.sin(t * 1.6) * -0.05 : 0);
       torso.current.scale.y = 1 + (idle ? Math.sin(t * 2) * 0.014 : 0);
     }
+
+    // --- Head: looks around in held glances when idle, leads the turn when moving
     if (head.current) {
-      head.current.rotation.y = idle ? Math.sin(t * 0.5) * 0.28 : 0;
-      head.current.rotation.z = idle ? Math.sin(t * 0.37) * 0.04 : 0;
-      head.current.rotation.x = -s * 0.08;
+      const beat = Math.floor(t / 2.8);
+      const h = Math.sin(beat * 12.9898 + phaseOffset * 78.233) * 43758.5453;
+      const glance = idle && !boat ? (h - Math.floor(h) - 0.5) * 0.7 : 0;
+      gaze.current = THREE.MathUtils.lerp(gaze.current, glance + THREE.MathUtils.clamp(turn * 0.12, -0.35, 0.35), Math.min(1, dt * 3.5));
+      head.current.rotation.y = gaze.current;
+      head.current.rotation.z = idle ? Math.sin(t * 0.37) * 0.035 : -bank.current * 0.5;
+      // keep the eyes level while the torso leans
+      head.current.rotation.x = -lean.current.x * 0.7;
     }
+
+    // --- Cape: follow-through. Lags the body, overshoots on stops, swings out on turns
     if (cape.current) {
-      cape.current.rotation.x = 0.08 + s * 0.35 + Math.sin(t * 3) * 0.04;
+      const capeTarget = 0.08 + s * 0.3 + run * 0.25 + (boat ? 0.35 : 0);
+      capeS.current.v += ((capeTarget - capeS.current.x) * 38 - capeS.current.v * 5) * dt;
+      capeS.current.x += capeS.current.v * dt;
+      cape.current.rotation.x = capeS.current.x + Math.sin(t * (3 + s * 4)) * (0.025 + s * 0.035);
+      cape.current.rotation.z = THREE.MathUtils.lerp(cape.current.rotation.z, turn * 0.09, Math.min(1, dt * 3));
     }
   });
 
