@@ -7,9 +7,19 @@ import { OnlineSetup } from "./components/OnlineSetup";
 import { Victory } from "./components/Victory";
 import { useGameStore } from "./store/gameStore";
 import { KingSelect } from "./world/KingSelect";
+import { PortraitStudio } from "./world/portraits";
 import { WorldScreen } from "./world/WorldScreen";
 
 export default function App() {
+  return (
+    <>
+      <Screens />
+      <PortraitStudio />
+    </>
+  );
+}
+
+function Screens() {
   const screen = useGameStore((s) => s.screen);
 
   switch (screen) {

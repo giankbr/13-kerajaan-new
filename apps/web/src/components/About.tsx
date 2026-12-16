@@ -6,17 +6,16 @@ export function About() {
   return (
     <main className="bg-atmosphere flex min-h-full flex-col items-center justify-center px-6 py-16">
       <div className="anim-fade-up max-w-lg text-center">
-        <h1 className="font-display text-4xl font-bold text-parchment">Tentang</h1>
-        <p className="mt-6 text-left text-parchment-dim leading-relaxed">
-          <span className="text-parchment">13 Kerajaan</span> rebuild modern
-          terinspirasi game strategi klasik karya{" "}
-          <span className="text-gold">David Setiabudi</span> / Divine Kids.
-          Mekanik, seni, dan kode di sini karya baru — hybrid core loop
-          (rekrut, latih, bangun, serang) dengan hot-seat + online room.
+        <h1 className="font-display text-5xl font-black text-parchment">Dwipantara</h1>
+        <p className="mt-2 text-sm text-gold">Jawa Kuno: “kepulauan di antara samudra”</p>
+        <p className="mt-6 text-left leading-relaxed text-parchment-dim">
+          Dwipantara adalah petualangan strategi di kepulauan Nusantara. Kamu memerintah sebagai raja,
+          menjelajahi pulau-pulau, mendengar rakyat, menemukan harta, dan menyatukan kerajaan lewat
+          diplomasi atau perang.
         </p>
-        <p className="mt-4 text-left text-sm text-parchment-dim/80 leading-relaxed">
-          Bukan port resmi. Hormati karya asli; main versi modern ini buat
-          nostalgia bareng teman.
+        <p className="mt-4 text-left text-sm leading-relaxed text-parchment-dim/80">
+          Terinspirasi dari game strategi Indonesia klasik era 2000-an. Seluruh mekanik, seni, dan kode
+          di sini karya baru dan bukan produk resmi dari game mana pun.
         </p>
         <button
           type="button"

@@ -32,7 +32,7 @@ export function KingdomMap({
         viewBox={MAP_VIEWBOX}
         className="h-auto w-full"
         role="img"
-        aria-label="Peta 13 kerajaan"
+        aria-label="Peta Dwipantara"
       >
         <defs>
           <filter id="soft">

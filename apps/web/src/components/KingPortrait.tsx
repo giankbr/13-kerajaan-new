@@ -1,10 +1,15 @@
 import { CHARACTERS, type HeadwearStyle, type TerritoryId } from "@13k/engine";
+import { kingLook } from "../world/HeroModel";
+import { customKey, heroLook, useHeroCustom } from "../world/heroCustom";
+import { usePortrait } from "../world/portraits";
 
 interface Props {
   characterId: TerritoryId;
   avatarDataUrl?: string;
   size?: number;
   className?: string;
+  /** Show the player's customised look instead of the kingdom default */
+  custom?: boolean;
 }
 
 function Headwear({ style, color, accent }: { style: HeadwearStyle; color: string; accent: string }) {
@@ -81,8 +86,29 @@ export function KingPortrait({
   avatarDataUrl,
   size = 64,
   className = "",
+  custom = false,
 }: Props) {
   const c = CHARACTERS[characterId];
+  const tweaks = useHeroCustom((s) => s.custom);
+  const portrait = usePortrait(
+    custom ? `hero-${characterId}-${customKey(tweaks)}` : `king-${characterId}`,
+    avatarDataUrl ? null : custom ? heroLook(characterId, tweaks) : kingLook(characterId),
+  );
+
+  if (!avatarDataUrl && portrait) {
+    return (
+      <div
+        className={`relative shrink-0 overflow-hidden rounded-xl border-2 border-gold/80 shadow-md ${className}`}
+        style={{
+          width: size,
+          height: size,
+          background: `radial-gradient(circle at 50% 35%, ${c.color} 0%, ${c.color}55 45%, #0c1220 100%)`,
+        }}
+      >
+        <img src={portrait} alt={c.kingName} className="h-full w-full object-cover" draggable={false} />
+      </div>
+    );
+  }
 
   if (avatarDataUrl) {
     return (

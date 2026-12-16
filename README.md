@@ -1,8 +1,8 @@
-# 13 Kerajaan
+# Dwipantara
 
-Modern hybrid rebuild of the classic Indonesian turn-based strategy game — hot-seat + online rooms.
+Open-world strategy adventure across the Nusantara archipelago: explore as a king, talk to your people, find treasure, and unite the islands.
 
-Inspired by David Setiabudi / Divine Kids. New code, art, and mechanics (not an official port).
+Inspired by classic 2000s Indonesian strategy games. All code, art, and mechanics are original; not affiliated with any existing game.
 
 ## Stack
 
@@ -33,4 +33,6 @@ pnpm test
 1. **Hot-seat** — 2–13 players, one device, pass after each turn  
 2. **Online** — create/join 6-char room, ready up, host starts  
 
-Goal: control all 13 territories to become Emperor.
+Goal: unite 7 (Quick) or all 13 (Epic) islands under your banner.
+
+3. **Adventure** (default) — walk the world in third person; one in-game day = one strategy turn.

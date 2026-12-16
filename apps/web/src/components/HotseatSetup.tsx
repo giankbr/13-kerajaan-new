@@ -96,7 +96,7 @@ export function HotseatSetup() {
           >
             <p className="text-xs font-bold tracking-wider text-gold uppercase">Epic</p>
             <p className="font-display mt-0.5 text-lg font-bold text-parchment">
-              Satukan 13 kerajaan
+              Satukan seluruh 13 pulau
             </p>
             <p className="mt-0.5 text-[11px] text-parchment-dim">
               Full conquest · lebih lama

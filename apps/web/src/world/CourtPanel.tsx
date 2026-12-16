@@ -128,7 +128,7 @@ export function CourtPanel({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]">
-      <div className="panel anim-banner flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl">
+      <div role="dialog" aria-modal="true" aria-labelledby="court-title" className="panel anim-banner flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl">
         {/* Header */}
         <div className="flex items-start gap-4 border-b border-white/10 p-5">
           <div className="grid h-12 w-12 shrink-0 place-items-center rounded-xl bg-gold/15 text-gold">
@@ -136,7 +136,7 @@ export function CourtPanel({
           </div>
           <div className="min-w-0 flex-1">
             <p className="eyebrow text-gold">Balairung Keraton</p>
-            <h2 className="font-display text-3xl leading-tight font-black text-parchment">{t.name}</h2>
+            <h2 id="court-title" className="font-display text-3xl leading-tight font-black text-parchment">{t.name}</h2>
             <p className="tabular mt-1 flex flex-wrap gap-x-4 gap-y-1 text-sm text-parchment-dim">
               <span className="flex items-center gap-1">
                 <Coins className="h-4 w-4 text-gold" /> <b className="text-parchment">{t.gold}</b> emas
@@ -153,7 +153,7 @@ export function CourtPanel({
             <p className="eyebrow text-parchment-dim">Titah hari ini</p>
             <p className="font-display tabular text-3xl font-black text-gold-bright">{state.ap}</p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Tutup" className="rounded-lg p-1.5 text-parchment-dim hover:bg-white/10 hover:text-parchment">
+          <button type="button" onClick={onClose} aria-label="Tutup Balairung" autoFocus className="rounded-lg p-1.5 text-parchment-dim hover:bg-white/10 hover:text-parchment">
             <X className="h-5 w-5" />
           </button>
         </div>

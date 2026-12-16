@@ -16,6 +16,7 @@ import {
 } from "@13k/engine";
 import { create } from "zustand";
 import { sfx } from "../lib/sfx";
+import { useHeroCustom } from "../world/heroCustom";
 import type { NetClient } from "../transport/net";
 
 const SAVE_KEY = "13k-save-v2";
@@ -102,7 +103,10 @@ export function loadSavedGame(): GameState | null {
     const raw = localStorage.getItem(SAVE_KEY) ?? localStorage.getItem("13k-save-v1");
     if (!raw) return null;
     const parsed = JSON.parse(raw) as GameState;
-    if (parsed && parsed.territories && parsed.players && !parsed.winnerId) {
+    const humanAlive = parsed?.players?.some(
+      (p) => !p.isAi && Object.values(parsed.territories ?? {}).some((t) => t.ownerId === p.id),
+    );
+    if (parsed && parsed.territories && parsed.players && !parsed.winnerId && humanAlive) {
       if (!parsed.sessionMode) parsed.sessionMode = "epic";
       if (!parsed.winTarget) parsed.winTarget = 13;
       return parsed;
@@ -356,7 +360,7 @@ export const useGameStore = create<GameStore>((set, get) => {
         sessionMode,
         players: [heroId, ...rivalIds].map((cid, i) => ({
           id: `p${i + 1}`,
-          name: CHARACTERS[cid].kingName,
+          name: (i === 0 && useHeroCustom.getState().custom.name?.trim()) || CHARACTERS[cid].kingName,
           color: CHARACTERS[cid].color,
           characterId: cid,
           isAi: i > 0,

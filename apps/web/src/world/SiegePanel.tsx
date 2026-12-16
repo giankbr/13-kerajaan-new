@@ -37,17 +37,17 @@ export function SiegePanel({
 
   return (
     <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/55 p-4">
-      <div className="panel anim-banner w-full max-w-md overflow-hidden rounded-2xl">
+      <div role="dialog" aria-modal="true" aria-labelledby="siege-title" className="panel anim-banner w-full max-w-md overflow-hidden rounded-2xl">
         <div className="flex items-center gap-4 border-b border-white/10 p-5">
           <KingPortrait characterId={owner?.characterId ?? territoryId} size={64} />
           <div className="flex-1">
             <p className="eyebrow text-red-300">Gerbang Keraton</p>
-            <h2 className="font-display text-3xl leading-tight font-black">{t.name}</h2>
+            <h2 id="siege-title" className="font-display text-3xl leading-tight font-black">{t.name}</h2>
             <p className="text-sm text-parchment-dim">
               {owner ? `Dikuasai ${owner.name}` : "Tanah tak bertuan, dijaga laskar setempat"}
             </p>
           </div>
-          <button type="button" onClick={onClose} aria-label="Tutup" className="self-start rounded-lg p-1.5 text-parchment-dim hover:bg-white/10">
+          <button type="button" onClick={onClose} aria-label="Tutup" autoFocus className="self-start rounded-lg p-1.5 text-parchment-dim hover:bg-white/10">
             <X className="h-5 w-5" />
           </button>
         </div>

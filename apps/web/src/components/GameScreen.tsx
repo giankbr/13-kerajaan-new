@@ -128,7 +128,7 @@ export function GameScreen() {
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-ink/85 px-4 backdrop-blur-sm">
           <div className="anim-banner max-w-md rounded-sm border-2 border-gold/60 bg-ink-soft p-5 shadow-2xl">
             <h2 className="font-display text-2xl font-bold text-gold-bright">
-              Cara Main 13 Kerajaan
+              Cara Main Dwipantara
             </h2>
             <ul className="mt-3 space-y-2 text-xs leading-relaxed text-parchment-dim">
               <li>
@@ -170,7 +170,7 @@ export function GameScreen() {
           <div className="flex items-center gap-2 rounded-sm border border-gold/60 bg-ink/90 px-3 py-1 shadow-lg">
             <Crown className="h-4 w-4 text-gold" />
             <span className="font-display text-lg font-bold tracking-wide text-gold-bright">
-              13 KERAJAAN
+              DWIPANTARA
             </span>
           </div>
 

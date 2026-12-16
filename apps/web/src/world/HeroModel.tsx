@@ -1,8 +1,9 @@
 import { CHARACTERS, type HeadwearStyle, type TerritoryId } from "@13k/engine";
 import { Outlines } from "@react-three/drei";
 import { useFrame, type ThreeElements } from "@react-three/fiber";
-import { useMemo, useRef, type MutableRefObject, type ReactNode } from "react";
+import { createContext, useContext, useRef, type MutableRefObject, type ReactNode } from "react";
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 
 /* ------------------------------------------------------------------ */
 /* Toon shading                                                        */
@@ -34,6 +35,11 @@ export function Toon({ color, emissive }: { color: string; emissive?: string }) 
 }
 
 const INK = "#1d140c";
+/** Cap-like headwear, built as a shell around the skull */
+const DOME_HATS = new Set<string>(["blangkon", "odheng", "sortali", "sorban", "helmet"]);
+
+/** Per-figure render budget: crowds skip shadows and outlines */
+const DetailCtx = createContext({ shadows: true, outline: true });
 
 function Part({
   children,
@@ -45,11 +51,12 @@ function Part({
   color: string;
   outline?: boolean;
 } & ThreeElements["mesh"]) {
+  const detail = useContext(DetailCtx);
   return (
-    <mesh castShadow {...props}>
+    <mesh castShadow={detail.shadows} {...props}>
       {children}
       <Toon color={color} />
-      {outline && <Outlines thickness={0.045} color={INK} />}
+      {outline && detail.outline && <Outlines thickness={0.045} color={INK} />}
     </mesh>
   );
 }
@@ -78,7 +85,27 @@ export interface HeroLook {
   bareChest?: boolean;
   /** Celana under the kain; defaults to skin (bare shins) */
   pants?: string;
+  eyes?: EyeStyle;
+  facialHair?: FacialHair;
+  hairStyle?: HairStyle;
+  build?: Build;
+  brows?: BrowStyle;
+  mouth?: MouthStyle;
+  eyeColor?: string;
+  blush?: boolean;
 }
+
+export type BrowStyle = "lengkung" | "tegas" | "tipis";
+export type MouthStyle = "senyum" | "kalem" | "lebar";
+export const EYE_COLORS = ["#3a2414", "#7a5230", "#15100c", "#3d5a4a"];
+
+export type EyeStyle = "bulat" | "tajam" | "sayu";
+export type FacialHair = "none" | "kumis" | "janggut" | "brewok";
+export type HairStyle = "pendek" | "gelung" | "panjang" | "plontos";
+export type Build = "ramping" | "gagah";
+
+export const SKIN_TONES = ["#f0c9a0", "#dca87e", "#c98b5b", "#a86b40", "#7d4a25"];
+export const HAIR_COLORS = ["#1a120c", "#4a2e1c", "#d8d4cc"];
 
 export function kingLook(id: TerritoryId): HeroLook {
   const c = CHARACTERS[id];
@@ -95,6 +122,10 @@ export function kingLook(id: TerritoryId): HeroLook {
     cape: shade(c.color, -0.5),
     weapon: "keris",
     pants: "#1f1a24",
+    eyes: (["bulat", "tajam", "sayu"] as const)[id.length % 3],
+    facialHair: c.gender === "f" ? "none" : (["kumis", "brewok", "janggut", "kumis"] as const)[id.charCodeAt(0) % 4],
+    hairStyle: c.gender === "f" ? "gelung" : "pendek",
+    build: id.charCodeAt(1) % 2 ? "gagah" : "ramping",
   };
 }
 
@@ -111,8 +142,110 @@ export function shade(hex: string, amount: number): string {
 /* Headwear                                                            */
 /* ------------------------------------------------------------------ */
 
+/**
+ * Cap-style headwear, modelled in head space as a shell concentric with the
+ * skull so it hugs the head: blangkon, odheng, sortali, sorban, helmet.
+ */
+function DomeHat({ look }: { look: HeroLook }) {
+  const style = look.headwear;
+  const R = 0.292; // just outside the hair shell
+  const shell = (color: string, theta: number) => (
+    <Part color={color} outline>
+      <sphereGeometry args={[R, 28, 12, 0, Math.PI * 2, 0, theta]} />
+    </Part>
+  );
+  const rim = (theta: number, color: string, tube = 0.02) => (
+    <Part color={color} position={[0, R * Math.cos(theta), 0]} rotation={[Math.PI / 2, 0, 0]}>
+      <torusGeometry args={[R * Math.sin(theta), tube, 6, 28]} />
+    </Part>
+  );
+  let body: ReactNode = null;
+  switch (style) {
+    case "blangkon": {
+      const t = 0.98;
+      body = (
+        <>
+          {shell("#5b3722", t)}
+          {rim(t, "#3a2214", 0.022)}
+          {/* wiron fold at the front, mondolan knot at the back */}
+          <Part color="#7a4a2c" position={[0, R * 0.62, R * 0.74]} rotation={[0.95, 0, 0]}>
+            <coneGeometry args={[0.07, 0.1, 3]} />
+          </Part>
+          <Part color="#3a2214" outline position={[0, R * Math.cos(t) + 0.01, -R * Math.sin(t) - 0.035]}>
+            <sphereGeometry args={[0.075, 10, 8]} />
+          </Part>
+        </>
+      );
+      break;
+    }
+    case "odheng": {
+      const t = 0.96;
+      body = (
+        <>
+          {shell(look.outfit, t)}
+          {rim(t, shade(look.outfit, -0.4), 0.024)}
+          <Part color={look.outfit} outline position={[0, R * 0.92, R * 0.3]} rotation={[0.5, 0, 0]}>
+            <coneGeometry args={[0.07, 0.16, 4]} />
+          </Part>
+        </>
+      );
+      break;
+    }
+    case "sortali": {
+      const t = 0.94;
+      body = (
+        <>
+          {shell(shade(look.outfit, -0.25), t)}
+          {rim(t, look.accent, 0.028)}
+          {[-0.45, 0, 0.45].map((a) => (
+            <Part key={a} color={look.accent} position={[Math.sin(a) * R * 0.9, R * Math.cos(t) + 0.045, Math.cos(a) * R * 0.9]}>
+              <octahedronGeometry args={[0.035, 0]} />
+            </Part>
+          ))}
+        </>
+      );
+      break;
+    }
+    case "sorban": {
+      const t = 0.98;
+      body = (
+        <>
+          {shell("#f4efe2", t)}
+          <Part color="#f4efe2" outline position={[0, R * Math.cos(t) + 0.03, 0]} rotation={[Math.PI / 2, 0, 0]}>
+            <torusGeometry args={[R * Math.sin(t) - 0.005, 0.05, 8, 24]} />
+          </Part>
+          <Part color="#e9e2cf" position={[0, R * Math.cos(t) + 0.105, 0]} rotation={[Math.PI / 2, 0.25, 0]}>
+            <torusGeometry args={[R * Math.sin(t) - 0.06, 0.045, 8, 20]} />
+          </Part>
+          <Part color={look.outfit} position={[0, R * Math.cos(t) + 0.07, R * Math.sin(t) + 0.035]}>
+            <octahedronGeometry args={[0.04, 0]} />
+          </Part>
+        </>
+      );
+      break;
+    }
+    case "helmet": {
+      const t = 1.02;
+      body = (
+        <>
+          {shell("#9aa1a8", t)}
+          {rim(t, "#7d858c", 0.02)}
+          <Part color={look.outfit} position={[0, R + 0.06, 0]}>
+            <coneGeometry args={[0.04, 0.16, 5]} />
+          </Part>
+        </>
+      );
+      break;
+    }
+    default:
+      return null;
+  }
+  return <group scale={[1, 1.04, 0.97]}>{body}</group>;
+}
+
 function Headwear({ look }: { look: HeroLook }) {
   const { headwear: style, outfit, accent } = look;
+  if (DOME_HATS.has(style)) return null;
   const gold = accent;
   switch (style) {
     case "crown":
@@ -235,8 +368,8 @@ function Headwear({ look }: { look: HeroLook }) {
       // iket, udeng, sapuk, siga, passapu: folded cloth headband with a front peak
       return (
         <group position={[0, 0.07, 0]}>
-          <Part color={outfit} outline rotation={[Math.PI / 2, 0, 0]} scale={[1, 1, 1.4]}>
-            <torusGeometry args={[0.19, 0.045, 6, 16]} />
+          <Part color={outfit} outline rotation={[Math.PI / 2, 0, 0]} scale={[1, 1, 1.25]}>
+            <torusGeometry args={[0.195, 0.04, 6, 16]} />
           </Part>
           <Part color={outfit} position={[0, 0.08, 0.13]} rotation={[0.35, 0, 0]}>
             <coneGeometry args={[0.07, 0.16, 4]} />
@@ -338,16 +471,231 @@ function Limb({
   );
 }
 
+/** Distant figure: five meshes, same silhouette and colours */
+function FarHero({ look, scale }: { look: HeroLook; scale: number }) {
+  const isF = look.gender === "f";
+  return (
+    <group scale={scale}>
+      <mesh position={[0, 0.37, 0]}>
+        <cylinderGeometry args={[0.17, 0.2, 0.74, 6]} />
+        <Toon color={look.pants ?? look.sarong} />
+      </mesh>
+      <mesh position={[0, 0.6, 0]}>
+        <cylinderGeometry args={[0.24, isF ? 0.3 : 0.275, 0.42, 8]} />
+        <Toon color={look.sarong} />
+      </mesh>
+      <mesh position={[0, 1.08, 0]}>
+        <capsuleGeometry args={[0.22, 0.2, 2, 8]} />
+        <Toon color={look.bareChest ? look.skin : look.outfit} />
+      </mesh>
+      <mesh position={[0, 1.68, 0]}>
+        <sphereGeometry args={[0.26, 10, 8]} />
+        <Toon color={look.skin} />
+      </mesh>
+      {look.headwear !== "none" && (
+        <mesh position={[0, 1.92, 0]}>
+          <cylinderGeometry args={[0.2, 0.27, 0.16, 8]} />
+          <Toon color={look.headwear === "caping" ? "#d9b36b" : look.headwear === "helmet" ? "#9aa1a8" : look.outfit} />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+export type HeroDetail = "hero" | "crowd" | "far";
+
+/* Shared merged geometries: one draw call each instead of a dozen */
+const geoCache = new Map<string, THREE.BufferGeometry>();
+
+function tinted(g: THREE.BufferGeometry, hex: string): THREE.BufferGeometry {
+  const ng = g.index ? g.toNonIndexed() : g;
+  ng.deleteAttribute("uv");
+  ng.deleteAttribute("normal");
+  const c = new THREE.Color(hex);
+  const arr = new Float32Array(ng.attributes.position.count * 3);
+  for (let i = 0; i < arr.length; i += 3) arr.set([c.r, c.g, c.b], i);
+  ng.setAttribute("color", new THREE.BufferAttribute(arr, 3));
+  return ng;
+}
+
+/** Ring of little batik diamonds around the kain */
+function motifGeometry(radius: number): THREE.BufferGeometry {
+  const key = `motif-${radius}`;
+  const hit = geoCache.get(key);
+  if (hit) return hit;
+  const parts = Array.from({ length: 10 }, (_, i) => {
+    const a = (i / 10) * Math.PI * 2;
+    const p = new THREE.PlaneGeometry(0.05, 0.05);
+    p.rotateZ(Math.PI / 4);
+    p.rotateY(a);
+    p.translate(Math.sin(a) * radius, 0, Math.cos(a) * radius);
+    p.deleteAttribute("uv");
+    return p;
+  });
+  const g = mergeGeometries(parts)!;
+  geoCache.set(key, g);
+  return g;
+}
+
+const HEAD_R = 0.26;
+
+/** Front surface of the head at (x, y), so flat features can hug the skull */
+function headZ(x: number, y: number): number {
+  const yy = y / 1.04;
+  return Math.sqrt(Math.max(0.0004, HEAD_R * HEAD_R - x * x - yy * yy)) * 0.97;
+}
+
+/** Bend a thin piece (built around z = 0) onto the face */
+function wrap(g: THREE.BufferGeometry, lift: number): THREE.BufferGeometry {
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) pos.setZ(i, pos.getZ(i) + headZ(pos.getX(i), pos.getY(i)) + lift);
+  return g;
+}
+
+/** The whole face as one vertex-coloured mesh: eyes, lids, brows, nose, mouth, blush, facial hair */
+function faceGeometry(look: HeroLook): THREE.BufferGeometry {
+  const eyes = look.eyes ?? "bulat";
+  const fh = look.facialHair ?? "none";
+  const brows = look.brows ?? (eyes === "tajam" ? "tegas" : "lengkung");
+  const mouthStyle = look.mouth ?? "senyum";
+  const iris = look.eyeColor ?? EYE_COLORS[0];
+  const blush = look.blush ?? true;
+  const key = `face-${look.skin}-${look.hair}-${eyes}-${fh}-${look.gender}-${brows}-${mouthStyle}-${iris}-${blush}`;
+  const hit = geoCache.get(key);
+  if (hit) return hit;
+  const parts: THREE.BufferGeometry[] = [];
+  const add = (g: THREE.BufferGeometry, hex: string) => parts.push(tinted(g, hex));
+  const isF = look.gender === "f";
+  const EY = 0.03;
+
+  for (const sx of [-1, 1]) {
+    const ex = sx * 0.098;
+    const tall = eyes === "tajam" ? 1.0 : 1.22;
+    const white = new THREE.SphereGeometry(0.058, 16, 12);
+    white.scale(1, tall, 0.4);
+    white.translate(ex, EY, 0.222);
+    add(white, "#fdfaf2");
+    const irisG = new THREE.SphereGeometry(0.04, 14, 10);
+    irisG.scale(1, tall * 0.98, 0.4);
+    irisG.translate(ex - sx * 0.004, EY - 0.006, 0.237);
+    add(irisG, iris);
+    const pupil = new THREE.SphereGeometry(0.02, 10, 8);
+    pupil.scale(1, tall, 0.4);
+    pupil.translate(ex - sx * 0.004, EY - 0.006, 0.247);
+    add(pupil, "#0d0705");
+    const spark = new THREE.SphereGeometry(0.012, 6, 4);
+    spark.translate(ex + 0.016, EY + 0.02, 0.253);
+    add(spark, "#ffffff");
+
+    // Upper lid: a cap of the same ellipsoid, so it always sits flush on the eye
+    if (eyes !== "bulat") {
+      const lid = new THREE.SphereGeometry(0.0615, 16, 8, 0, Math.PI * 2, 0, eyes === "sayu" ? 1.28 : 1.0);
+      lid.scale(1, tall, 0.46);
+      if (eyes === "tajam") lid.rotateZ(sx * 0.3);
+      lid.translate(ex, EY, 0.224);
+      add(lid, shade(look.skin, -0.07));
+    }
+    if (isF) {
+      const lash = wrap(new THREE.BoxGeometry(0.045, 0.012, 0.01).rotateZ(sx * 0.55).translate(ex + sx * 0.066, EY + 0.045, 0), 0.006);
+      add(lash, "#120a06");
+    }
+
+    // Brow: an arc that follows the skull instead of floating in front of it
+    const tube = brows === "tipis" ? 0.007 : brows === "tegas" ? 0.016 : 0.012;
+    const arc = Math.PI * 0.46;
+    const brow = new THREE.TorusGeometry(0.088, tube, 5, 10, arc);
+    brow.rotateZ(Math.PI / 2 - arc / 2);
+    brow.scale(1, 0.62, 0.6);
+    if (brows === "tegas") brow.rotateZ(sx * 0.3);
+    brow.translate(ex, EY + (brows === "tegas" ? 0.052 : 0.062), 0);
+    add(wrap(brow, 0.008), look.hair);
+
+    if (blush) {
+      const cheek = new THREE.CircleGeometry(0.036, 12);
+      cheek.translate(sx * 0.155, -0.058, 0);
+      add(wrap(cheek, 0.004), "#e58f7e");
+    }
+  }
+
+  const nose = new THREE.SphereGeometry(0.03, 10, 8);
+  nose.scale(1, 0.85, 0.8);
+  nose.translate(0, -0.03, 0.258);
+  add(nose, shade(look.skin, -0.14));
+
+  const lip = isF ? "#b8443c" : "#6b2f24";
+  if (mouthStyle === "lebar") {
+    // open grin: dark half-disc with a row of teeth
+    const open = new THREE.CircleGeometry(0.058, 14, Math.PI, Math.PI);
+    open.scale(1, 0.75, 1);
+    open.translate(0, -0.082, 0);
+    add(wrap(open, 0.005), "#5a1f1a");
+    const teeth = new THREE.PlaneGeometry(0.085, 0.016);
+    teeth.translate(0, -0.091, 0);
+    add(wrap(teeth, 0.0065), "#fdfaf2");
+  } else {
+    const m = new THREE.TorusGeometry(0.046, 0.011, 5, 12, Math.PI);
+    m.rotateZ(Math.PI);
+    m.scale(mouthStyle === "kalem" ? 0.7 : 1, mouthStyle === "kalem" ? 0.14 : 0.55, 0.6);
+    m.translate(0, mouthStyle === "kalem" ? -0.1 : -0.092, 0);
+    add(wrap(m, 0.006), lip);
+  }
+
+  if (fh === "kumis" || fh === "brewok") {
+    for (const sx of [-1, 1]) {
+      const m = new THREE.BoxGeometry(0.085, 0.028, 0.02);
+      m.rotateZ(sx * -0.28);
+      m.translate(sx * 0.04, -0.068, 0);
+      add(wrap(m, 0.012), look.hair);
+    }
+  }
+  if (fh === "janggut" || fh === "brewok") {
+    const beard = new THREE.SphereGeometry(0.1, 12, 10);
+    beard.scale(fh === "brewok" ? 1.25 : 0.62, fh === "brewok" ? 0.62 : 0.85, 0.55);
+    beard.translate(0, fh === "brewok" ? -0.185 : -0.2, 0.16);
+    add(beard, look.hair);
+  }
+
+  const g = mergeGeometries(parts)!;
+  geoCache.set(key, g);
+  return g;
+}
+
 export function HeroModel({
   look,
   motion,
   phaseOffset = 0,
   scale = 1,
+  detail = "hero",
 }: {
   look: HeroLook;
   motion?: MutableRefObject<MotionState>;
   phaseOffset?: number;
   scale?: number;
+  detail?: HeroDetail;
+}) {
+  if (detail === "far") return <FarHero look={look} scale={scale} />;
+  return (
+    <DetailCtx.Provider value={detail === "hero" ? HERO_DETAIL : CROWD_DETAIL}>
+      <RiggedHero look={look} motion={motion} phaseOffset={phaseOffset} scale={scale} />
+    </DetailCtx.Provider>
+  );
+}
+
+const HERO_DETAIL = { shadows: true, outline: true };
+const CROWD_DETAIL = { shadows: false, outline: false };
+
+const HIP = 0.74;
+
+function RiggedHero({
+  look,
+  motion,
+  phaseOffset,
+  scale,
+}: {
+  look: HeroLook;
+  motion?: MutableRefObject<MotionState>;
+  phaseOffset: number;
+  scale: number;
 }) {
   const body = useRef<THREE.Group>(null);
   const torso = useRef<THREE.Group>(null);
@@ -372,6 +720,7 @@ export function HeroModel({
     phase.current += dt * (5.5 + s * 3.2) * Math.min(1, s * 3);
     const p = phase.current;
     const swing = Math.min(1, s) * (0.55 + Math.max(0, s - 1) * 0.35);
+    const idle = s < 0.05;
 
     if (legL.current && legR.current) {
       legL.current.rotation.x = Math.sin(p) * swing;
@@ -381,28 +730,29 @@ export function HeroModel({
       kneeL.current.rotation.x = Math.max(0, -Math.cos(p)) * swing * 1.2;
       kneeR.current.rotation.x = Math.max(0, Math.cos(p)) * swing * 1.2;
     }
-    const idleArm = Math.sin(t * 1.6) * 0.04;
+    const idleArm = Math.sin(t * 1.6) * 0.05;
     const act = motion?.current.action ?? 0;
     if (armL.current && armR.current) {
       armL.current.rotation.x = -Math.sin(p) * swing * 0.9 + idleArm;
       armR.current.rotation.x = act > 0 ? -2.2 * Math.sin(act * Math.PI) : Math.sin(p) * swing * 0.9 - idleArm;
-      armL.current.rotation.z = 0.12 + s * 0.04;
-      armR.current.rotation.z = -0.12 - s * 0.04;
+      armL.current.rotation.z = 0.2 + s * 0.05 + (idle ? Math.sin(t * 1.6) * 0.015 : 0);
+      armR.current.rotation.z = -0.2 - s * 0.05 - (idle ? Math.sin(t * 1.6) * 0.015 : 0);
     }
     if (elbowL.current && elbowR.current) {
-      elbowL.current.rotation.x = -0.25 - swing * 0.5;
-      elbowR.current.rotation.x = -0.25 - swing * 0.5;
+      elbowL.current.rotation.x = -0.22 - swing * 0.55;
+      elbowR.current.rotation.x = -0.22 - swing * 0.55;
     }
     if (body.current) {
-      body.current.position.y = Math.abs(Math.sin(p)) * 0.06 * Math.min(1, s) + (s < 0.05 ? Math.sin(t * 2) * 0.008 : 0);
+      body.current.position.y = Math.abs(Math.sin(p)) * 0.06 * Math.min(1, s) + (idle ? Math.sin(t * 2) * 0.008 : 0);
     }
     if (torso.current) {
       torso.current.rotation.x = s * 0.1;
       torso.current.rotation.y = Math.sin(p) * 0.12 * Math.min(1, s);
-      torso.current.scale.y = 1 + (s < 0.05 ? Math.sin(t * 2) * 0.012 : 0);
+      torso.current.scale.y = 1 + (idle ? Math.sin(t * 2) * 0.014 : 0);
     }
     if (head.current) {
-      head.current.rotation.y = s < 0.05 ? Math.sin(t * 0.5) * 0.25 : 0;
+      head.current.rotation.y = idle ? Math.sin(t * 0.5) * 0.28 : 0;
+      head.current.rotation.z = idle ? Math.sin(t * 0.37) * 0.04 : 0;
       head.current.rotation.x = -s * 0.08;
     }
     if (cape.current) {
@@ -411,190 +761,171 @@ export function HeroModel({
   });
 
   const isF = look.gender === "f";
+  const burly = look.build === "gagah";
   const topColor = look.bareChest ? look.skin : look.outfit;
-  const shoulderW = isF ? 0.22 : 0.27;
-
-  // Batik band motif positions (little diamonds around the sarong)
-  const motifs = useMemo(() => Array.from({ length: 10 }, (_, i) => (i / 10) * Math.PI * 2), []);
+  const chestW = (isF ? 0.9 : 1.06) * (burly ? 1.16 : 1);
+  const armRad = burly ? 0.074 : 0.06;
+  const shoulderX = 0.2 * chestW + armRad * 0.75;
+  const kainBottom = isF ? 0.3 : 0.275;
+  const kainH = isF ? 0.6 : 0.4;
+  const hairStyle = look.hairStyle ?? "pendek";
+  const sleeve = look.bareChest ? look.skin : look.outfit;
 
   return (
     <group scale={scale}>
       {/* soft contact shadow */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0.01, 0]}>
-        <circleGeometry args={[0.34, 16]} />
+        <circleGeometry args={[0.36, 16]} />
         <meshBasicMaterial color="#000" transparent opacity={0.22} depthWrite={false} />
       </mesh>
 
       <group ref={body}>
-        {/* ---------- Hips & legs ---------- */}
-        <group position={[0, 0.88, 0]}>
+        <group position={[0, HIP, 0]}>
+          {/* ---------- Legs ---------- */}
           {[
-            { ref: legL, knee: kneeL, x: -0.1 },
-            { ref: legR, knee: kneeR, x: 0.1 },
+            { ref: legL, knee: kneeL, x: -0.105 },
+            { ref: legR, knee: kneeR, x: 0.105 },
           ].map(({ ref, knee, x }) => (
             <group key={x} ref={ref} position={[x, 0, 0]}>
-              <Limb color={look.pants ?? look.sarong} length={0.44} radius={0.088} />
-              <group ref={knee} position={[0, -0.42, 0]}>
-                <Limb color={look.pants ?? look.skin} length={0.42} radius={0.074} outline />
-                <Part color="#3b2516" outline position={[0, -0.43, 0.05]} scale={[1, 0.6, 1.5]}>
-                  <sphereGeometry args={[0.085, 10, 6]} />
+              <Limb color={look.pants ?? look.sarong} length={0.38} radius={0.09} />
+              <group ref={knee} position={[0, -0.34, 0]}>
+                <Limb color={look.pants ?? look.skin} length={0.38} radius={0.074} outline />
+                <Part color="#3b2516" outline position={[0, -0.37, 0.055]} scale={[1, 0.55, 1.6]}>
+                  <sphereGeometry args={[0.092, 10, 6]} />
                 </Part>
               </group>
             </group>
           ))}
 
-          {/* Kain sarong: wraps hips, flares slightly */}
-          <Part color={look.sarong} outline position={[0, -0.16, 0]}>
-            <cylinderGeometry args={[0.24, isF ? 0.3 : 0.27, isF ? 0.62 : 0.42, 14]} />
+          {/* ---------- Kain with front wiron pleat ---------- */}
+          <Part color={look.sarong} outline position={[0, 0.02 - kainH / 2, 0]}>
+            <cylinderGeometry args={[0.235, kainBottom, kainH, 14]} />
           </Part>
-          <Part color={look.sarongBand} position={[0, isF ? -0.4 : -0.3, 0]}>
-            <cylinderGeometry args={[isF ? 0.297 : 0.268, isF ? 0.302 : 0.272, 0.07, 14, 1, true]} />
+          <Part color={look.sarongBand} position={[0, 0.02 - kainH / 2, kainBottom - 0.04]} rotation={[-0.09, 0, 0]}>
+            <boxGeometry args={[0.1, kainH * 0.96, 0.03]} />
           </Part>
-          {motifs.map((a, i) => (
-            <mesh
-              key={i}
-              position={[Math.sin(a) * (isF ? 0.27 : 0.252), -0.16, Math.cos(a) * (isF ? 0.27 : 0.252)]}
-              rotation={[0, a, Math.PI / 4]}
-            >
-              <planeGeometry args={[0.05, 0.05]} />
-              <meshBasicMaterial color={look.sarongBand} side={THREE.DoubleSide} />
-            </mesh>
-          ))}
-          {/* Belt + keris tucked at the front */}
-          <Part color={look.accent} position={[0, 0.04, 0]}>
-            <cylinderGeometry args={[0.245, 0.245, 0.07, 14]} />
+          <Part color={look.sarongBand} position={[0, 0.05 - kainH, 0]}>
+            <cylinderGeometry args={[kainBottom - 0.006, kainBottom + 0.002, 0.07, 14, 1, true]} />
           </Part>
+          <mesh geometry={motifGeometry(isF ? 0.272 : 0.258)} position={[0, 0.02 - kainH / 2, 0]}>
+            <meshBasicMaterial color={look.sarongBand} side={THREE.DoubleSide} />
+          </mesh>
+          {/* Sabuk + buckle */}
+          <Part color={look.accent} position={[0, 0.05, 0]}>
+            <cylinderGeometry args={[0.24, 0.24, 0.09, 14]} />
+          </Part>
+          <Part color="#d62839" position={[0, 0.05, 0.24]}>
+            <octahedronGeometry args={[0.04, 0]} />
+          </Part>
+          {/* Keris tucked at the back, Javanese style */}
           {look.weapon === "keris" && (
-            <group position={[0.12, 0.08, 0.22]} rotation={[0, 0, -0.5]}>
+            <group position={[0.08, 0.16, -0.23]} rotation={[0.25, 0, -0.55]}>
               <Part color={look.accent}>
-                <boxGeometry args={[0.05, 0.12, 0.05]} />
+                <boxGeometry args={[0.05, 0.13, 0.05]} />
               </Part>
-              <Part color="#5a3820" position={[0, -0.14, 0]}>
-                <boxGeometry args={[0.07, 0.2, 0.04]} />
+              <Part color="#5a3820" position={[0, -0.16, 0]}>
+                <boxGeometry args={[0.075, 0.24, 0.04]} />
               </Part>
             </group>
           )}
 
           {/* ---------- Torso ---------- */}
-          <group ref={torso} position={[0, 0.06, 0]}>
-            <Part color={topColor} outline position={[0, 0.27, 0]} scale={[isF ? 0.95 : 1.12, 1, 0.8]}>
-              <capsuleGeometry args={[0.22, 0.22, 6, 14]} />
+          <group ref={torso} position={[0, 0.08, 0]}>
+            <Part color={topColor} outline position={[0, 0.26, 0]} scale={[chestW, 1, 0.82]}>
+              <capsuleGeometry args={[0.2, 0.2, 6, 14]} />
             </Part>
-            {/* Collar / lapel */}
-            <Part color={look.accent} position={[0, 0.5, 0]}>
-              <cylinderGeometry args={[0.13, isF ? 0.2 : 0.24, 0.05, 12]} />
-            </Part>
-            {/* Selendang sash across the chest */}
             {!look.bareChest && (
               <>
-                <Part color={shade(look.outfit, -0.55)} position={[0, 0.27, 0.2]} rotation={[-0.12, 0, 0.72]}>
-                  <boxGeometry args={[0.08, 0.6, 0.025]} />
-                </Part>
-                <Part color={shade(look.outfit, -0.55)} position={[0, 0.27, -0.2]} rotation={[0.12, 0, -0.72]}>
-                  <boxGeometry args={[0.08, 0.6, 0.025]} />
+                {/* beskap lapels */}
+                {[-1, 1].map((sx) => (
+                  <Part key={sx} color={look.accent} position={[sx * 0.05, 0.37, 0.158]} rotation={[-0.12, 0, sx * 0.42]}>
+                    <boxGeometry args={[0.028, 0.24, 0.02]} />
+                  </Part>
+                ))}
+                {/* selendang across the chest */}
+                <Part color={shade(look.outfit, -0.55)} position={[0, 0.25, 0.168]} rotation={[-0.1, 0, 0.74]}>
+                  <boxGeometry args={[0.075, 0.5, 0.022]} />
                 </Part>
               </>
             )}
-            {/* Cape for royals */}
+            {/* Royal necklace */}
+            {look.cape && (
+              <Part color={look.accent} position={[0, 0.47, 0.03]} rotation={[Math.PI / 2.25, 0, 0]}>
+                <torusGeometry args={[0.135, 0.02, 5, 16]} />
+              </Part>
+            )}
             {look.cape && (
               <group ref={cape} position={[0, 0.5, 0.02]}>
-                <mesh castShadow position={[0, -0.38, 0]} rotation={[0, Math.PI, 0]}>
-                  <cylinderGeometry args={[0.27, 0.36, 0.78, 14, 1, true, -Math.PI * 0.42, Math.PI * 0.84]} />
+                <mesh castShadow position={[0, -0.4, 0]} rotation={[0, Math.PI, 0]}>
+                  <cylinderGeometry args={[0.26, 0.38, 0.84, 14, 1, true, -Math.PI * 0.42, Math.PI * 0.84]} />
                   <meshToonMaterial color={look.cape} gradientMap={toonGradient()} side={THREE.DoubleSide} />
                 </mesh>
-                <mesh position={[0, -0.76, 0]} rotation={[0, Math.PI, 0]}>
-                  <cylinderGeometry args={[0.362, 0.362, 0.05, 14, 1, true, -Math.PI * 0.42, Math.PI * 0.84]} />
+                <mesh position={[0, -0.81, 0]} rotation={[0, Math.PI, 0]}>
+                  <cylinderGeometry args={[0.382, 0.382, 0.05, 14, 1, true, -Math.PI * 0.42, Math.PI * 0.84]} />
                   <meshToonMaterial color={look.accent} gradientMap={toonGradient()} side={THREE.DoubleSide} />
                 </mesh>
               </group>
             )}
 
-            {/* Neck */}
-            <Part color={look.skin} position={[0, 0.56, 0]}>
-              <cylinderGeometry args={[0.07, 0.08, 0.1, 8]} />
+            <Part color={look.skin} position={[0, 0.58, 0]}>
+              <cylinderGeometry args={[0.065, 0.075, 0.1, 8]} />
             </Part>
 
             {/* ---------- Head ---------- */}
-            <group ref={head} position={[0, 0.78, 0]}>
-              <Part color={look.skin} outline scale={[1.06, 1.12, 1.04]}>
-                <sphereGeometry args={[0.2, 18, 14]} />
+            <group ref={head} position={[0, 0.86, 0]}>
+              <Part color={look.skin} outline scale={[1, 1.04, 0.97]}>
+                <sphereGeometry args={[0.26, 32, 22]} />
               </Part>
-              {/* Hair: cap behind + long hair for women */}
-              <Part color={look.hair} position={[0, 0.03, -0.03]} scale={[1.04, 1.05, 1.04]}>
-                <sphereGeometry args={[0.2, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2.1]} />
-              </Part>
-              {isF && look.headwear !== "hijab" && (
-                <Part color={look.hair} position={[0, -0.14, -0.12]}>
-                  <capsuleGeometry args={[0.13, 0.22, 4, 8]} />
+              {[-1, 1].map((sx) => (
+                <Part key={sx} color={look.skin} position={[sx * 0.255, -0.005, 0]} scale={[0.5, 1, 0.8]}>
+                  <sphereGeometry args={[0.055, 8, 6]} />
+                </Part>
+              ))}
+              {/* Hair shell is clearly larger than the skull, so the hairline is the shell's own clean edge */}
+              {hairStyle !== "plontos" && (
+                <Part color={look.hair} rotation={[-0.78, 0, 0]} scale={[1.075, 1.09, 1.06]}>
+                  <sphereGeometry args={[0.26, 32, 14, 0, Math.PI * 2, 0, Math.PI / 1.85]} />
                 </Part>
               )}
-              {/* Ears */}
-              {[-1, 1].map((sx) => (
-                <Part key={sx} color={look.skin} position={[sx * 0.195, -0.01, 0]} scale={[0.5, 1, 0.8]}>
-                  <sphereGeometry args={[0.045, 8, 6]} />
+              {hairStyle === "gelung" && (
+                <Part color={look.hair} outline position={[0, 0.2, -0.2]}>
+                  <sphereGeometry args={[0.115, 10, 8]} />
                 </Part>
-              ))}
-              {/* Eyes: white + iris + highlight */}
-              {[-1, 1].map((sx) => (
-                <group key={sx} position={[sx * 0.075, 0.0, 0.17]}>
-                  <mesh scale={[1, 1.15, 0.5]}>
-                    <sphereGeometry args={[0.042, 12, 10]} />
-                    <meshBasicMaterial color="#fbf8f0" />
-                  </mesh>
-                  <mesh position={[0, -0.004, 0.018]} scale={[1, 1.15, 0.5]}>
-                    <sphereGeometry args={[0.027, 10, 8]} />
-                    <meshBasicMaterial color="#2a1a10" />
-                  </mesh>
-                  <mesh position={[0.01, 0.012, 0.032]}>
-                    <sphereGeometry args={[0.008, 6, 4]} />
-                    <meshBasicMaterial color="#ffffff" />
-                  </mesh>
-                  {/* Brow */}
-                  <mesh position={[0, 0.06, 0.012]} rotation={[0, 0, sx * -0.12]}>
-                    <boxGeometry args={[0.07, 0.016, 0.02]} />
-                    <meshBasicMaterial color={look.hair} />
-                  </mesh>
-                </group>
-              ))}
-              {/* Nose & mouth */}
-              <Part color={shade(look.skin, -0.12)} position={[0, -0.04, 0.2]}>
-                <sphereGeometry args={[0.025, 8, 6]} />
-              </Part>
-              <mesh position={[0, -0.1, 0.178]} rotation={[0, 0, 0]}>
-                <boxGeometry args={[0.06, 0.012, 0.01]} />
-                <meshBasicMaterial color="#5c2a20" />
+              )}
+              {hairStyle === "panjang" && look.headwear !== "hijab" && (
+                <Part color={look.hair} position={[0, -0.2, -0.15]}>
+                  <capsuleGeometry args={[0.16, 0.3, 4, 8]} />
+                </Part>
+              )}
+              <mesh geometry={faceGeometry(look)}>
+                <meshBasicMaterial vertexColors side={THREE.DoubleSide} />
               </mesh>
-              {/* Moustache for older men */}
-              {!isF && look.cape && (
-                <mesh position={[0, -0.075, 0.185]}>
-                  <boxGeometry args={[0.09, 0.018, 0.015]} />
-                  <meshBasicMaterial color={look.hair} />
-                </mesh>
-              )}
-              <Headwear look={look} />
+              <DomeHat look={look} />
+              <group scale={1.3} position={[0, 0.085, 0]}>
+                <Headwear look={look} />
+              </group>
             </group>
 
             {/* ---------- Arms ---------- */}
             {[
-              { ref: armL, elbow: elbowL, x: -shoulderW, right: false },
-              { ref: armR, elbow: elbowR, x: shoulderW, right: true },
+              { ref: armL, elbow: elbowL, x: -shoulderX, right: false },
+              { ref: armR, elbow: elbowR, x: shoulderX, right: true },
             ].map(({ ref, elbow, x, right }) => (
-              <group key={x} ref={ref} position={[x, 0.46, 0]}>
-                <Part color={look.skin}>
-                  <sphereGeometry args={[0.075, 10, 8]} />
+              <group key={x} ref={ref} position={[x, 0.44, 0]}>
+                <Part color={sleeve}>
+                  <sphereGeometry args={[armRad + 0.014, 10, 8]} />
                 </Part>
-                <Limb color={look.bareChest ? look.skin : look.outfit} length={0.3} radius={0.072} outline />
-                {/* Kelat bahu armband */}
-                <Part color={look.accent} position={[0, -0.13, 0]} rotation={[Math.PI / 2, 0, 0]}>
-                  <torusGeometry args={[0.076, 0.018, 6, 14]} />
+                <Limb color={sleeve} length={0.3} radius={armRad} outline />
+                <Part color={look.accent} position={[0, -0.14, 0]} rotation={[Math.PI / 2, 0, 0]}>
+                  <torusGeometry args={[armRad + 0.006, 0.016, 6, 14]} />
                 </Part>
-                <group ref={elbow} position={[0, -0.3, 0]}>
-                  <Limb color={look.skin} length={0.28} radius={0.062} outline />
-                  <Part color={look.skin} outline position={[0, -0.3, 0]}>
+                <group ref={elbow} position={[0, -0.27, 0]}>
+                  <Limb color={look.skin} length={0.28} radius={armRad - 0.008} outline />
+                  <Part color={look.skin} outline position={[0, -0.29, 0]}>
                     <sphereGeometry args={[0.072, 10, 8]} />
                   </Part>
                   {right && look.weapon && look.weapon !== "keris" && (
-                    <group position={[0, -0.3, 0.02]}>
+                    <group position={[0, -0.29, 0.02]}>
                       <Weapon kind={look.weapon} accent={look.accent} />
                     </group>
                   )}
@@ -631,6 +962,10 @@ export function npcLook(role: NpcRole, seed: number, teamColor: string): HeroLoo
     headwear: female ? "hijab" : "iket",
     gender: female ? "f" : "m",
     weapon: "none",
+    eyes: pick(["bulat", "tajam", "sayu"] as EyeStyle[], 4),
+    facialHair: female ? "none" : pick(["none", "kumis", "none", "janggut", "brewok"] as FacialHair[], 5),
+    hairStyle: female ? pick(["gelung", "panjang"] as HairStyle[], 6) : pick(["pendek", "pendek", "plontos"] as HairStyle[], 6),
+    build: pick(["ramping", "gagah"] as Build[], 7),
   };
   switch (role) {
     case "farmer":

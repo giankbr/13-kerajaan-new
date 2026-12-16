@@ -1,6 +1,7 @@
 import {
   CHARACTERS,
   territoriesOwnedBy,
+  type GameEvent,
   type GameState,
   type TerritoryId,
 } from "@13k/engine";
@@ -8,10 +9,10 @@ import { create } from "zustand";
 import { sfx } from "../lib/sfx";
 import { subscribeGameEvents, useGameStore } from "../store/gameStore";
 import type { NpcSpawn } from "./worldLayout";
-import { ISLANDS } from "./worldLayout";
+import { islandProps, ISLANDS } from "./worldLayout";
 
 /** Real seconds in one in-game day (= one strategy turn) */
-export const DAY_SECONDS = 150;
+export const DAY_SECONDS = 240;
 
 /* ------------------------------------------------------------------ */
 /* Live player transform — mutated every frame, read by HUD via rAF    */
@@ -24,14 +25,37 @@ export const player = {
   rot: 0,
   island: null as TerritoryId | null,
   onBoat: false,
+  /** Camera yaw, so the HUD compass can point relative to the view */
+  camYaw: 0,
 };
+
+/** Virtual joystick input from touch screens (-1..1) */
+export const touchInput = { x: 0, y: 0, active: false };
 
 export function placePlayerAtHome(home: TerritoryId) {
   const s = ISLANDS[home];
-  player.x = s.gate[0];
-  player.z = s.gate[1] + 2.5;
+  // Just outside the candi bentar, looking up at the palace
+  player.x = s.entrance[0];
+  player.z = s.entrance[1] + 4;
   player.rot = 0;
   player.island = home;
+}
+
+/* ------------------------------------------------------------------ */
+/* Weather — rolled per day so it's stable across reloads               */
+/* ------------------------------------------------------------------ */
+
+export type Weather = "cerah" | "berawan" | "hujan";
+
+export function weatherFor(day: number): Weather {
+  if (import.meta.env.DEV) {
+    const forced = localStorage.getItem("13k-dev-weather") as Weather | null;
+    if (forced) return forced;
+  }
+  const x = Math.sin(day * 127.1 + 311.7) * 43758.5453;
+  const r = x - Math.floor(x);
+  if (day <= 1) return "cerah";
+  return r < 0.55 ? "cerah" : r < 0.82 ? "berawan" : "hujan";
 }
 
 /* ------------------------------------------------------------------ */
@@ -154,13 +178,22 @@ export const QUESTS: QuestDef[] = [
 export type Interactable =
   | { kind: "palace"; key: string; territoryId: TerritoryId; x: number; z: number }
   | { kind: "npc"; key: string; territoryId: TerritoryId; x: number; z: number; npc: NpcSpawn }
-  | { kind: "chest"; key: string; territoryId: TerritoryId; x: number; z: number; gold: number };
+  | { kind: "chest"; key: string; territoryId: TerritoryId; x: number; z: number; gold: number }
+  | { kind: "dock"; key: string; territoryId: TerritoryId; x: number; z: number };
 
 export interface Dialog {
   speaker: string;
   role: string;
+  npc?: NpcSpawn;
   lines: string[];
   idx: number;
+}
+
+export interface WorldFx {
+  id: number;
+  kind: "coins" | "levelup" | "conquest" | "battle";
+  x: number;
+  z: number;
 }
 
 export interface WorldToast {
@@ -175,11 +208,20 @@ interface WorldStore {
   dialog: Dialog | null;
   court: TerritoryId | null;
   siege: TerritoryId | null;
+  /** Island whose dock the sailing menu was opened from */
+  travel: TerritoryId | null;
+  /** Timestamp of the last fast-travel, drives the screen fade */
+  warp: number | null;
+  travelTo: (id: TerritoryId) => void;
   mapOpen: boolean;
   questOpen: boolean;
   dayElapsed: number;
   night: boolean;
   toasts: WorldToast[];
+  fx: WorldFx[];
+  /** Morning title card: what happened overnight */
+  dawn: { day: number; ap: number; income: number; events: GameEvent[]; at: number } | null;
+  emitFx: (kind: WorldFx["kind"], x?: number, z?: number) => void;
   /** Island name banner shown when you step ashore */
   arrival: { id: TerritoryId; at: number } | null;
 
@@ -289,6 +331,8 @@ export const useWorldStore = create<WorldStore>((set, get) => {
   function handleHeroEvents(events: Parameters<Parameters<typeof subscribeGameEvents>[0]>[0]) {
     for (const e of events) {
       if (e.type === "battle" && e.captured) {
+        const isl = ISLANDS[e.toId];
+        get().emitFx("conquest", isl.gate[0], isl.gate[1]);
         get().toast("Pulau ditaklukkan! +60 XP", "good");
         patchRpg({ conquests: get().rpg.conquests + 1 });
         get().gainXp(60);
@@ -306,12 +350,40 @@ export const useWorldStore = create<WorldStore>((set, get) => {
     dialog: null,
     court: null,
     siege: null,
+    travel: null,
+    warp: null,
     mapOpen: false,
+
+    travelTo: (id) => {
+      const from = get().travel;
+      if (!from || from === id) return;
+      const dock = islandProps(id).dock;
+      const dist = Math.hypot(ISLANDS[id].cx - ISLANDS[from].cx, ISLANDS[id].cz - ISLANDS[from].cz);
+      // the voyage eats part of the day: roughly a third of what sailing by hand would
+      const cost = Math.round(dist / 55);
+      sfx.turn();
+      set({ travel: null, warp: Date.now(), nearby: null });
+      setTimeout(() => {
+        const len = Math.hypot(dock.endX - dock.x, dock.endZ - dock.z) || 1;
+        player.x = dock.x - ((dock.endX - dock.x) / len) * 2.2;
+        player.z = dock.z - ((dock.endZ - dock.z) / len) * 2.2;
+        player.rot = Math.atan2(dock.x - dock.endX, dock.z - dock.endZ);
+        get().tickDay(cost);
+      }, 380);
+    },
     questOpen: false,
     dayElapsed: 0,
     night: false,
     toasts: [],
+    fx: [],
+    dawn: null,
     arrival: null,
+
+    emitFx: (kind, x = player.x, z = player.z) => {
+      const item = { id: Date.now() + Math.random(), kind, x, z };
+      set({ fx: [...get().fx, item].slice(-6) });
+      setTimeout(() => set({ fx: get().fx.filter((f) => f.id !== item.id) }), kind === "battle" ? 2600 : 2200);
+    },
 
     setNearby: (n) => {
       if (get().nearby?.key !== n?.key) set({ nearby: n });
@@ -321,8 +393,13 @@ export const useWorldStore = create<WorldStore>((set, get) => {
       const n = get().nearby;
       const { state, localPlayerId, dispatch } = useGameStore.getState();
       if (!n || !state || !localPlayerId) return;
-      if (get().dialog || get().court || get().siege) return;
+      if (get().dialog || get().court || get().siege || get().travel) return;
       sfx.click();
+
+      if (n.kind === "dock") {
+        set({ travel: n.territoryId });
+        return;
+      }
 
       if (n.kind === "palace") {
         const owner = state.territories[n.territoryId].ownerId;
@@ -337,6 +414,7 @@ export const useWorldStore = create<WorldStore>((set, get) => {
           dialog: {
             speaker: n.npc.name,
             role: n.npc.role,
+            npc: n.npc,
             lines: npcLines(n.npc, state, localPlayerId),
             idx: 0,
           },
@@ -357,6 +435,7 @@ export const useWorldStore = create<WorldStore>((set, get) => {
           return;
         }
         sfx.coin();
+        get().emitFx("coins", n.x, n.z);
         dispatch({ type: "reward", playerId: localPlayerId, territoryId: cap, gold: n.gold, reason: "Peti harta" });
         get().toast(`Peti harta! +${n.gold}g dikirim ke ${state.territories[cap].name}`, "gold");
         patchRpg({ chests: [...get().rpg.chests, n.key] });
@@ -373,7 +452,7 @@ export const useWorldStore = create<WorldStore>((set, get) => {
       else set({ dialog: { ...d, idx: d.idx + 1 } });
     },
 
-    closePanels: () => set({ dialog: null, court: null, siege: null, mapOpen: false, questOpen: false }),
+    closePanels: () => set({ dialog: null, court: null, siege: null, travel: null, mapOpen: false, questOpen: false }),
     openCourt: (id) => set({ court: id, siege: null }),
     toggleMap: () => set({ mapOpen: !get().mapOpen, questOpen: false }),
     toggleQuests: () => set({ questOpen: !get().questOpen, mapOpen: false }),
@@ -422,8 +501,9 @@ export const useWorldStore = create<WorldStore>((set, get) => {
       const next = { ...get().rpg, level, xp };
       set({ rpg: next });
       saveRpg(next);
+      if (gained.length) get().emitFx("levelup");
       for (const lv of gained) {
-        sfx.drum();
+        sfx.fanfare();
         const { state, localPlayerId, dispatch } = useGameStore.getState();
         if (BOON_LEVELS.includes(lv) && state && localPlayerId && state.activePlayerId === localPlayerId) {
           dispatch({ type: "boon", playerId: localPlayerId });
@@ -448,8 +528,25 @@ useGameStore.subscribe((s, prev) => {
   const mine = s.state.activePlayerId === s.localPlayerId;
   const wasMine = prev.state?.activePlayerId === prev.localPlayerId;
   if (mine && !wasMine) {
-    useWorldStore.setState({ night: false, dayElapsed: 0 });
-    useWorldStore.getState().toast(`Hari ${s.state.turn} dimulai — Titah: ${s.state.ap}`, "info");
+    const me = s.localPlayerId;
+    const income = [...s.lastEvents].reverse().find((e) => e.type === "income" && e.playerId === me);
+    const overnight = s.lastEvents.filter(
+      (e) =>
+        (e.type === "battle" && (e.playerId !== me || e.defenderId === me)) ||
+        (e.type === "kingdomEvent" && e.playerId === me),
+    );
+    useWorldStore.setState({
+      night: false,
+      dayElapsed: 0,
+      dawn: {
+        day: s.state.turn,
+        ap: s.state.ap,
+        income: income && income.type === "income" ? income.gold : 0,
+        events: overnight.slice(-4),
+        at: Date.now(),
+      },
+    });
+    sfx.turn();
   }
 });
 

@@ -121,5 +121,5 @@ wss.on("connection", (ws) => {
 
 const port = Number(process.env.PORT || 8787);
 server.listen(port, () => {
-  console.log(`13 Kerajaan server :${port}`);
+  console.log(`Dwipantara server :${port}`);
 });
