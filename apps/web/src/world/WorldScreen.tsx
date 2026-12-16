@@ -24,7 +24,7 @@ import { WorldScene } from "./WorldScene";
 import { npcLook } from "./HeroModel";
 import { usePortrait } from "./portraits";
 import { BIOMES, ISLANDS, type NpcSpawn } from "./worldLayout";
-import { DAY_SECONDS, QUESTS, placePlayerAtHome, player, useWorldStore, weatherFor, xpToNext } from "./worldStore";
+import { DAY_SECONDS, QUESTS, placePlayerAtHome, player, restorePlayerPosition, savePlayerPosition, useWorldStore, weatherFor, xpToNext } from "./worldStore";
 
 function eventText(e: GameEvent, names: Record<string, string>, territoryName: (id: string) => string): string | null {
   switch (e.type) {
@@ -262,9 +262,25 @@ export function WorldScreen() {
   // Spawn at home palace once
   const spawned = useRef(false);
   if (!spawned.current && heroId) {
-    placePlayerAtHome(heroId);
+    if (!restorePlayerPosition()) placePlayerAtHome(heroId);
     spawned.current = true;
   }
+
+  // Keep the king's position across reloads; drop the map marker once he arrives
+  useEffect(() => {
+    const id = setInterval(() => {
+      savePlayerPosition();
+      const wp = useWorldStore.getState().waypoint;
+      if (wp && Math.hypot(player.x - wp.x, player.z - wp.z) < 5) {
+        useWorldStore.getState().setWaypoint(null);
+        useWorldStore.getState().toast("Sampai di penanda", "good");
+      }
+    }, 1000);
+    return () => {
+      clearInterval(id);
+      savePlayerPosition();
+    };
+  }, []);
 
   const myTurn = Boolean(state && state.activePlayerId === meId);
   const blocked = Boolean(w.dialog || w.court || w.siege || w.travel || w.mapOpen || w.questOpen || lastBattle || !myTurn || hint || paused);
@@ -344,7 +360,7 @@ export function WorldScreen() {
     .filter(Boolean)
     .slice(-5);
 
-  const objective = currentObjective(w.rpg, state, meId);
+  const objective = w.waypoint ? { label: "Penanda peta", x: w.waypoint.x, z: w.waypoint.z } : currentObjective(w.rpg, state, meId);
   const weather = weatherFor(state.turn);
 
   const ownerColorOf = (id: keyof typeof state.territories) =>
@@ -355,6 +371,7 @@ export function WorldScreen() {
     if (!n) return null;
     if (n.kind === "chest") return "Buka peti harta";
     if (n.kind === "dock") return "Berlayar dari dermaga";
+    if (n.kind === "shrine") return "Ziarah di petilasan";
     if (n.kind === "npc") return `Bicara dengan ${n.npc.name}`;
     const t = state.territories[n.territoryId];
     return t.ownerId === meId ? `Masuk Balairung ${t.name}` : `Serbu keraton ${t.name}`;
@@ -594,11 +611,20 @@ export function WorldScreen() {
                 <span className="flex items-center gap-1.5">
                   <span className="h-2 w-2 rounded-full bg-yellow-400" /> peti harta
                 </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 rounded-full bg-sky-300" /> dermaga
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span className="h-2 w-2 bg-amber-100" /> kampung
+                </span>
               </div>
             </div>
             <div className="aspect-[1.6] overflow-hidden rounded-xl">
               <Minimap state={state} meId={meId} big objective={objective} />
             </div>
+            <p className="mt-2.5 text-xs text-parchment-dim">
+              Klik peta untuk memasang penanda — panah emas akan menuntunmu ke sana. Klik penandanya lagi untuk menghapus.
+            </p>
           </div>
         </div>
       )}

@@ -39,8 +39,12 @@ export function currentObjective(rpg: RpgState, state: GameState, meId: string):
     return npc && { label: `Bicara dengan ${npc.name}`, x: npc.x, z: npc.z };
   }
   if (id === "chest") {
-    const c = nearest(ALL_TERRITORY_IDS.map((i) => islandProps(i).chest).filter((c) => !rpg.chests.includes(c.key)));
+    const c = nearest(ALL_TERRITORY_IDS.map((i) => islandProps(i).chests[0]).filter((c) => !rpg.chests.includes(c.key)));
     return c && { label: `Peti harta di ${state.territories[c.territoryId].name}`, x: c.x, z: c.z };
+  }
+  if (id === "shrine") {
+    const sh = nearest(ALL_TERRITORY_IDS.map((i) => islandProps(i).shrine).filter((x) => !rpg.shrines.includes(x.key)));
+    return sh && { label: `Petilasan ${state.territories[sh.territoryId].name}`, x: sh.x, z: sh.z };
   }
   if (id === "build") {
     const cap = capitalOf(state, meId);

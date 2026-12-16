@@ -97,6 +97,46 @@ class SfxEngine {
     }
   }
 
+  /** Short filtered noise burst: footsteps, landings, splashes */
+  private thud(freq: number, dur: number, vol: number, type: BiquadFilterType = "lowpass") {
+    const ctx = this.ensure();
+    if (!ctx) return;
+    const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+    const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) data[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 2;
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    const filter = ctx.createBiquadFilter();
+    filter.type = type;
+    filter.frequency.value = freq;
+    const gain = ctx.createGain();
+    gain.gain.value = vol;
+    src.connect(filter);
+    filter.connect(gain);
+    gain.connect(ctx.destination);
+    src.start();
+  }
+
+  /** Footfall; pitch varies a little so a walk never sounds like a metronome */
+  step(soft = false) {
+    this.thud(soft ? 900 : 420 + Math.random() * 220, 0.07, soft ? 0.035 : 0.06);
+  }
+
+  jump() {
+    this.tone(260, 0.12, "sine", 0.035);
+    this.tone(390, 0.1, "sine", 0.03, 0.05);
+  }
+
+  land(force = 0.5) {
+    this.thud(260, 0.14, 0.06 + force * 0.08);
+  }
+
+  splash() {
+    this.thud(1800, 0.35, 0.07, "bandpass");
+    this.thud(500, 0.25, 0.05);
+  }
+
   /** Rising slendro-flavoured phrase, like a gamelan flourish */
   fanfare() {
     const notes = [293.7, 330, 392, 440, 523.3, 587.3];

@@ -394,7 +394,10 @@ export interface IslandProps {
   tufts: PropSpot[];
   flowers: PropSpot[];
   npcs: NpcSpawn[];
-  chest: ChestSpawn;
+  /** The first is the island's main hoard; the rest are smaller caches */
+  chests: ChestSpawn[];
+  /** Petilasan: an old shrine on high ground, worth a pilgrimage */
+  shrine: { key: string; territoryId: TerritoryId; x: number; z: number; y: number };
   dock: Dock;
   villages: Village[];
   /** Footpaths as polylines of [x, z] */
@@ -540,7 +543,8 @@ export function islandProps(id: TerritoryId): IslandProps {
     tufts: [],
     flowers: [],
     npcs: [],
-    chest: { key: `${id}-chest`, territoryId: id, x: s.cx, z: s.cz, gold: 40 },
+    chests: [],
+    shrine: { key: `${id}-shrine`, territoryId: id, x: s.cx, z: s.cz, y: 1 },
     dock,
     villages,
     paths,
@@ -567,7 +571,10 @@ export function islandProps(id: TerritoryId): IslandProps {
     const seed = Math.floor(r() * 1000);
     const female = seed % 3 === 0;
     const names = female ? NAMES_F : NAMES_M;
-    const name = role === "elder" ? `Sesepuh ${names[seed % names.length].split(" ")[1]}` : names[seed % names.length];
+    // no two people on one island share a name
+    let pickName = names[seed % names.length];
+    for (let k = 1; k < names.length && npcs.some((n) => n.name.endsWith(pickName.split(" ")[1])); k++) pickName = names[(seed + k) % names.length];
+    const name = role === "elder" ? `Sesepuh ${pickName.split(" ")[1]}` : pickName;
     npcs.push({ key: `${id}-${role}-${npcs.length}`, territoryId: id, role, name, x, z, seed, wander });
   };
   addNpc("elder", s.entrance[0] + 3.4, s.entrance[1] + 1.2, 0.8);
@@ -583,7 +590,25 @@ export function islandProps(id: TerritoryId): IslandProps {
     landSpot(s, r, 0.72, 0.92, avoid, { maxY: 3, reject: offPath }) ??
     landSpot(s, r, 0.5, 0.95, [plaza, palaceZone]) ?? { x: s.cx, z: s.cz + 5, y: 0.5, scale: 1, rot: 0 };
   avoid.push([cp.x, cp.z, 2]);
-  const chest: ChestSpawn = { key: `${id}-chest`, territoryId: id, x: cp.x, z: cp.z, gold: 30 + Math.floor(r() * 40) };
+  const chests: ChestSpawn[] = [{ key: `${id}-chest`, territoryId: id, x: cp.x, z: cp.z, gold: 30 + Math.floor(r() * 40) }];
+  // Two smaller caches, kept well apart so each is its own little expedition
+  for (let i = 1; i <= 2; i++) {
+    const far: Circle[] = chests.map((c) => [c.x, c.z, 18] as Circle);
+    const p = landSpot(s, r, 0.3, 0.92, [...avoid, ...far], { maxY: 6, maxSlope: 1.4, reject: offPath });
+    if (!p) continue;
+    chests.push({ key: `${id}-chest-${i}`, territoryId: id, x: p.x, z: p.z, gold: 15 + Math.floor(r() * 20) });
+    avoid.push([p.x, p.z, 2]);
+  }
+
+  // Petilasan sits on the highest quiet ground we can find
+  let sp: PropSpot | null = null;
+  for (let i = 0; i < 12; i++) {
+    const c = landSpot(s, r, 0.1, 0.7, [...avoid, [s.plaza[0], s.plaza[1], 16]], { minY: 1.2, maxY: 5, maxSlope: 0.8, reject: offPath });
+    if (c && (!sp || c.y > sp.y)) sp = c;
+  }
+  sp ??= { x: s.cx + 6, z: s.cz + 8, y: groundHeight(s.cx + 6, s.cz + 8), scale: 1, rot: 0 };
+  const shrine = { key: `${id}-shrine`, territoryId: id, x: sp.x, z: sp.z, y: sp.y };
+  avoid.push([sp.x, sp.z, 3]);
 
   // Forests scale with land area
   const area = s.blobs.reduce((a, bl) => a + Math.PI * bl.r * bl.r, 0) * 0.7;
@@ -621,7 +646,7 @@ export function islandProps(id: TerritoryId): IslandProps {
     if (p) flowers.push(p);
   }
 
-  const props: IslandProps = { trees, rocks, houses, tufts, flowers, npcs, chest, dock, villages, paths };
+  const props: IslandProps = { trees, rocks, houses, tufts, flowers, npcs, chests, shrine, dock, villages, paths };
   propsCache.set(id, props);
   return props;
 }

@@ -32,6 +32,33 @@ export const player = {
 /** Virtual joystick input from touch screens (-1..1) */
 export const touchInput = { x: 0, y: 0, active: false, jump: false };
 
+const POS_KEY = "13k-world-pos";
+
+/** Remember where the king is standing, so a reload doesn't send him home */
+export function savePlayerPosition() {
+  try {
+    localStorage.setItem(POS_KEY, JSON.stringify({ x: player.x, z: player.z, rot: player.rot }));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** Put the king back where he was; false if there is nothing saved */
+export function restorePlayerPosition(): boolean {
+  try {
+    const raw = localStorage.getItem(POS_KEY);
+    if (!raw) return false;
+    const p = JSON.parse(raw) as { x: number; z: number; rot: number };
+    if (![p.x, p.z, p.rot].every(Number.isFinite)) return false;
+    player.x = p.x;
+    player.z = p.z;
+    player.rot = p.rot;
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function placePlayerAtHome(home: TerritoryId) {
   const s = ISLANDS[home];
   // Just outside the candi bentar, looking up at the palace
@@ -71,12 +98,13 @@ export interface RpgState {
   conquests: number;
   builds: number;
   claimed: string[];
+  shrines: string[];
 }
 
 const RPG_KEY = "13k-rpg-v1";
 
 function freshRpg(): RpgState {
-  return { level: 1, xp: 0, chests: [], talked: [], visited: [], conquests: 0, builds: 0, claimed: [] };
+  return { level: 1, xp: 0, chests: [], talked: [], visited: [], conquests: 0, builds: 0, claimed: [], shrines: [] };
 }
 
 function loadRpg(): RpgState {
@@ -136,11 +164,20 @@ export const QUESTS: QuestDef[] = [
   {
     id: "chest",
     title: "Harta Karun",
-    desc: "Buka 3 peti harta tersembunyi",
+    desc: "Buka 3 peti harta (tiap pulau menyimpan tiga)",
     goal: 3,
     gold: 100,
     xp: 80,
     progress: (r) => r.chests.length,
+  },
+  {
+    id: "shrine",
+    title: "Ziarah Leluhur",
+    desc: "Kunjungi 3 petilasan di pulau berbeda",
+    goal: 3,
+    gold: 90,
+    xp: 100,
+    progress: (r) => r.shrines.length,
   },
   {
     id: "build",
@@ -179,7 +216,8 @@ export type Interactable =
   | { kind: "palace"; key: string; territoryId: TerritoryId; x: number; z: number }
   | { kind: "npc"; key: string; territoryId: TerritoryId; x: number; z: number; npc: NpcSpawn }
   | { kind: "chest"; key: string; territoryId: TerritoryId; x: number; z: number; gold: number }
-  | { kind: "dock"; key: string; territoryId: TerritoryId; x: number; z: number };
+  | { kind: "dock"; key: string; territoryId: TerritoryId; x: number; z: number }
+  | { kind: "shrine"; key: string; territoryId: TerritoryId; x: number; z: number };
 
 export interface Dialog {
   speaker: string;
@@ -212,6 +250,9 @@ interface WorldStore {
   travel: TerritoryId | null;
   /** Timestamp of the last fast-travel, drives the screen fade */
   warp: number | null;
+  /** Player-placed marker on the map; the compass points here while it exists */
+  waypoint: { x: number; z: number } | null;
+  setWaypoint: (w: { x: number; z: number } | null) => void;
   travelTo: (id: TerritoryId) => void;
   mapOpen: boolean;
   questOpen: boolean;
@@ -352,6 +393,8 @@ export const useWorldStore = create<WorldStore>((set, get) => {
     siege: null,
     travel: null,
     warp: null,
+    waypoint: null,
+    setWaypoint: (waypoint) => set({ waypoint }),
     mapOpen: false,
 
     travelTo: (id) => {
@@ -398,6 +441,29 @@ export const useWorldStore = create<WorldStore>((set, get) => {
 
       if (n.kind === "dock") {
         set({ travel: n.territoryId });
+        return;
+      }
+
+      if (n.kind === "shrine") {
+        const t = state.territories[n.territoryId];
+        const first = !get().rpg.shrines.includes(n.key);
+        set({
+          dialog: {
+            speaker: `Petilasan ${t.name}`,
+            role: "shrine",
+            lines: [
+              `Batu tua ini berdiri sejak sebelum ada raja di ${t.name}.`,
+              `Terpahat di sana: "${CHARACTERS[n.territoryId].quote}"`,
+              first ? "Kamu menaruh sesaji. Hati terasa lapang, langkah terasa ringan. (+40 XP)" : "Sesajimu masih di sana. Angin berdesir pelan.",
+            ],
+            idx: 0,
+          },
+        });
+        if (first) {
+          get().emitFx("levelup", n.x, n.z);
+          patchRpg({ shrines: [...get().rpg.shrines, n.key] });
+          get().gainXp(40);
+        }
         return;
       }
 
@@ -517,7 +583,12 @@ export const useWorldStore = create<WorldStore>((set, get) => {
     resetRpg: () => {
       const r = freshRpg();
       saveRpg(r);
-      set({ rpg: r, dayElapsed: 0, night: false, nearby: null, dialog: null, court: null, siege: null });
+      try {
+        localStorage.removeItem(POS_KEY);
+      } catch {
+        /* ignore */
+      }
+      set({ rpg: r, dayElapsed: 0, night: false, nearby: null, dialog: null, court: null, siege: null, waypoint: null });
     },
   };
 });

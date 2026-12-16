@@ -140,6 +140,198 @@ function Chest({ x, z, opened }: { x: number; z: number; opened: boolean }) {
   );
 }
 
+function IslandChest({ id, x, z }: { id: string; x: number; z: number }) {
+  const opened = useWorldStore((w) => w.rpg.chests.includes(id));
+  return <Chest x={x} z={z} opened={opened} />;
+}
+
+/** Petilasan: a weathered stone shrine; glows until you've paid your respects */
+function Shrine({ x, z, id }: { x: number; z: number; id: string }) {
+  const visited = useWorldStore((w) => w.rpg.shrines.includes(id));
+  const y = groundHeight(x, z);
+  const flame = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    if (flame.current) flame.current.scale.y = 1 + Math.sin(clock.elapsedTime * 7 + x) * 0.2;
+  });
+  return (
+    <group position={[x, y - 0.1, z]}>
+      {[
+        [1.5, 0.3, 0],
+        [1.15, 0.3, 0.3],
+        [0.8, 0.55, 0.6],
+        [0.55, 0.35, 1.15],
+      ].map(([w, h, yy], i) => (
+        <mesh key={i} position={[0, yy + h / 2, 0]} castShadow receiveShadow>
+          <boxGeometry args={[w, h, w]} />
+          <meshStandardMaterial color={i % 2 ? "#8d8579" : "#a39a8c"} flatShading roughness={1} />
+        </mesh>
+      ))}
+      <mesh position={[0, 1.75, 0]} castShadow>
+        <coneGeometry args={[0.3, 0.5, 4]} />
+        <meshStandardMaterial color="#7c746a" flatShading />
+      </mesh>
+      {/* offering bowl */}
+      <mesh position={[0, 0.36, 0.95]}>
+        <cylinderGeometry args={[0.18, 0.12, 0.1, 8]} />
+        <meshStandardMaterial color="#6b5a3e" flatShading />
+      </mesh>
+      {!visited ? (
+        <>
+          <mesh ref={flame} position={[0, 0.5, 0.95]}>
+            <coneGeometry args={[0.07, 0.22, 5]} />
+            <meshStandardMaterial color="#d8b4fe" emissive="#a855f7" emissiveIntensity={2.5} />
+          </mesh>
+          <Sparkles count={12} scale={[1.6, 2.2, 1.6]} position={[0, 1.4, 0]} size={3} color="#d8b4fe" speed={0.4} />
+          <mesh position={[0, 4, 0]}>
+            <cylinderGeometry args={[0.05, 0.3, 6, 6, 1, true]} />
+            <meshBasicMaterial color="#c4b5fd" transparent opacity={0.16} depthWrite={false} side={THREE.DoubleSide} />
+          </mesh>
+        </>
+      ) : (
+        <mesh position={[0, 0.44, 0.95]}>
+          <sphereGeometry args={[0.09, 6, 5]} />
+          <meshStandardMaterial color="#f5d76e" flatShading />
+        </mesh>
+      )}
+    </group>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Village animals                                                     */
+/* ------------------------------------------------------------------ */
+
+/** A hen that pecks around the village green and scatters when the king strides in */
+function Chicken({ hx, hz, seed }: { hx: number; hz: number; seed: number }) {
+  const g = useRef<THREE.Group>(null);
+  const head = useRef<THREE.Group>(null);
+  const st = useRef({ x: hx, z: hz, tx: hx, tz: hz, wait: seed % 3, rot: seed, hop: 0 });
+  useFrame(({ clock }, rawDt) => {
+    const dt = Math.min(rawDt, 0.05);
+    const b = st.current;
+    const dp = Math.hypot(player.x - b.x, player.z - b.z);
+    let moving = false;
+    let speed = 0.9;
+    if (dp < 2.4) {
+      // flee directly away, flapping
+      const ax = (b.x - player.x) / (dp || 1);
+      const az = (b.z - player.z) / (dp || 1);
+      b.tx = b.x + ax * 3;
+      b.tz = b.z + az * 3;
+      b.wait = 0;
+      speed = 5;
+    }
+    if (b.wait > 0) b.wait -= dt;
+    else {
+      const dx = b.tx - b.x;
+      const dz = b.tz - b.z;
+      const d = Math.hypot(dx, dz);
+      if (d < 0.12) {
+        b.wait = 1 + ((seed * 7.3 + clock.elapsedTime) % 3);
+        const a = (clock.elapsedTime * 1.7 + seed * 2.1) % (Math.PI * 2);
+        const r = 1 + ((seed * 3.1 + clock.elapsedTime) % 2.5);
+        b.tx = hx + Math.cos(a) * r;
+        b.tz = hz + Math.sin(a) * r;
+      } else {
+        const step = Math.min(d, speed * dt);
+        b.x += (dx / d) * step;
+        b.z += (dz / d) * step;
+        b.rot = Math.atan2(dx, dz);
+        moving = true;
+      }
+    }
+    b.hop = moving ? Math.abs(Math.sin(clock.elapsedTime * (speed > 2 ? 22 : 12) + seed)) * (speed > 2 ? 0.16 : 0.04) : 0;
+    if (g.current) {
+      g.current.position.set(b.x, groundHeight(b.x, b.z) + b.hop, b.z);
+      g.current.rotation.y = lerpAngle(g.current.rotation.y, b.rot, Math.min(1, dt * 10));
+    }
+    // peck while idle
+    if (head.current) head.current.rotation.x = moving ? 0 : Math.max(0, Math.sin(clock.elapsedTime * 5 + seed)) * 0.9;
+  });
+  const white = seed % 2 === 0;
+  return (
+    <group ref={g}>
+      <mesh position={[0, 0.2, 0]} scale={[0.85, 0.9, 1.15]} castShadow>
+        <sphereGeometry args={[0.16, 8, 6]} />
+        <Toon color={white ? "#f4efe2" : "#a0522d"} />
+      </mesh>
+      <mesh position={[0, 0.26, -0.18]} rotation={[0.7, 0, 0]}>
+        <coneGeometry args={[0.09, 0.2, 4]} />
+        <Toon color={white ? "#e3dccb" : "#5a3a22"} />
+      </mesh>
+      <group ref={head} position={[0, 0.3, 0.12]}>
+        <mesh position={[0, 0.08, 0.04]}>
+          <sphereGeometry args={[0.085, 8, 6]} />
+          <Toon color={white ? "#f4efe2" : "#a0522d"} />
+        </mesh>
+        <mesh position={[0, 0.07, 0.14]} rotation={[Math.PI / 2, 0, 0]}>
+          <coneGeometry args={[0.03, 0.07, 4]} />
+          <Toon color="#f4a261" />
+        </mesh>
+        <mesh position={[0, 0.17, 0.04]}>
+          <boxGeometry args={[0.025, 0.06, 0.09]} />
+          <Toon color="#d62839" />
+        </mesh>
+      </group>
+    </group>
+  );
+}
+
+/** Water buffalo grazing near the first village: slow head bob, tail flick */
+function Buffalo({ x, z, rot }: { x: number; z: number; rot: number }) {
+  const head = useRef<THREE.Group>(null);
+  const tail = useRef<THREE.Mesh>(null);
+  useFrame(({ clock }) => {
+    const t = clock.elapsedTime + x;
+    if (head.current) head.current.rotation.x = 0.45 + Math.sin(t * 0.9) * 0.18;
+    if (tail.current) tail.current.rotation.z = Math.sin(t * 3) * 0.5;
+  });
+  return (
+    <group position={[x, groundHeight(x, z), z]} rotation={[0, rot, 0]}>
+      <mesh position={[0, 0.78, 0]} scale={[1, 0.95, 1.55]} castShadow>
+        <sphereGeometry args={[0.5, 10, 8]} />
+        <Toon color="#4b4a50" />
+      </mesh>
+      {[-0.28, 0.28].flatMap((lx) =>
+        [-0.45, 0.45].map((lz) => (
+          <mesh key={`${lx}${lz}`} position={[lx, 0.25, lz]} castShadow>
+            <cylinderGeometry args={[0.09, 0.08, 0.5, 6]} />
+            <Toon color="#3c3b40" />
+          </mesh>
+        )),
+      )}
+      <group ref={head} position={[0, 0.95, 0.72]}>
+        <mesh position={[0, 0, 0.22]} scale={[0.85, 0.8, 1.2]}>
+          <sphereGeometry args={[0.26, 10, 8]} />
+          <Toon color="#55545a" />
+        </mesh>
+        {[-1, 1].map((sx) => (
+          <mesh key={sx} position={[sx * 0.3, 0.16, 0.1]} rotation={[0, 0, sx * -1.0]}>
+            <coneGeometry args={[0.055, 0.5, 5]} />
+            <Toon color="#e8dcc0" />
+          </mesh>
+        ))}
+      </group>
+      <mesh ref={tail} position={[0, 0.85, -0.78]}>
+        <cylinderGeometry args={[0.02, 0.03, 0.5, 4]} />
+        <Toon color="#3c3b40" />
+      </mesh>
+    </group>
+  );
+}
+
+function VillageLife({ id }: { id: TerritoryId }) {
+  const villages = islandProps(id).villages;
+  return (
+    <>
+      {villages.flatMap((v, vi) =>
+        [0, 1, 2].map((k) => <Chicken key={`${vi}-${k}`} hx={v.x + Math.cos(k * 2.1) * 1.6} hz={v.z + Math.sin(k * 2.1) * 1.6} seed={vi * 3 + k + 1} />),
+      )}
+      {villages[0] && <Buffalo x={villages[0].x + 2.6} z={villages[0].z - 2.4} rot={villages[0].x % 3} />}
+    </>
+  );
+}
+
 /* ------------------------------------------------------------------ */
 /* Characters                                                          */
 /* ------------------------------------------------------------------ */
@@ -340,7 +532,6 @@ function Island({ id, state }: { id: TerritoryId; state: GameState }) {
   const close = useNear(s.cx, s.cz, s.radius + 12);
   const detailed = useNear(s.cx, s.cz, s.radius + 45);
   const q = useQuality();
-  const opened = useWorldStore((w) => w.rpg.chests.includes(props.chest.key));
   const merchant = props.npcs.find((n) => n.role === "merchant");
 
   return (
@@ -364,11 +555,15 @@ function Island({ id, state }: { id: TerritoryId; state: GameState }) {
               <MarketStall color={color} />
             </group>
           )}
-          <Chest x={props.chest.x} z={props.chest.z} opened={opened} />
+          {props.chests.map((c) => (
+            <IslandChest key={c.key} id={c.key} x={c.x} z={c.z} />
+          ))}
+          <Shrine x={props.shrine.x} z={props.shrine.z} id={props.shrine.key} />
         </>
       )}
       {close && (
         <>
+          <VillageLife id={id} />
           {props.npcs.map((n) => (
             <Npc key={n.key} spawn={n} teamColor={color} />
           ))}
@@ -607,6 +802,7 @@ function PlayerRig({ heroId, color, blocked }: { heroId: TerritoryId; color: str
   const islandRef = useRef<TerritoryId | null>(null);
   const villageRef = useRef<string | null>(null);
   const lastRot = useRef(player.rot);
+  const stride = useRef(0);
   const jump = useRef({ y: 0, v: 0, grounded: true, squash: 0, groundY: player.y });
   const trail = useRef({ on: false, water: false });
 
@@ -721,7 +917,19 @@ function PlayerRig({ heroId, color, blocked }: { heroId: TerritoryId; color: str
     }
     const ground = groundHeight(player.x, player.z);
     const boat = ground < SEA_LEVEL + 0.12;
-    if (boat !== onBoat) setOnBoat(boat);
+    if (boat !== onBoat) {
+      setOnBoat(boat);
+      if (snapped.current) sfx.splash();
+    }
+    // Footsteps: one per stride length, softer on sand
+    if (!boat && jump.current.grounded && speedNow > 1) {
+      stride.current += speedNow * dt;
+      const strideLen = speedNow > 8 ? 2.1 : 1.35;
+      if (stride.current > strideLen) {
+        stride.current = 0;
+        sfx.step(ground < 0.5);
+      }
+    }
     player.onBoat = boat;
     const now = performance.now() / 1000;
     const bob = boat ? Math.sin(now * 2.4) * 0.07 : 0;
@@ -732,6 +940,7 @@ function PlayerRig({ heroId, color, blocked }: { heroId: TerritoryId; color: str
     if (wantJump && j.grounded && !boat && !blocked) {
       j.v = 7.4;
       j.grounded = false;
+      sfx.jump();
     }
     if (!j.grounded) {
       j.v -= 24 * dt;
@@ -739,6 +948,7 @@ function PlayerRig({ heroId, color, blocked }: { heroId: TerritoryId; color: str
       if (j.y <= 0) {
         // harder landings squash more
         j.squash = Math.min(1, -j.v / 9);
+        sfx.land(j.squash);
         j.y = 0;
         j.v = 0;
         j.grounded = true;
@@ -813,11 +1023,18 @@ function PlayerRig({ heroId, color, blocked }: { heroId: TerritoryId; color: str
           bestD = dd;
           best = { kind: "dock", key: `${id}-dock`, territoryId: id, x: dk.x, z: dk.z };
         }
-        const ch = islandProps(id).chest;
-        const dc = Math.hypot(player.x - ch.x, player.z - ch.z);
-        if (dc < bestD && !chests.includes(ch.key)) {
-          bestD = dc;
-          best = { kind: "chest", key: ch.key, territoryId: id, x: ch.x, z: ch.z, gold: ch.gold };
+        for (const ch of islandProps(id).chests) {
+          const dc = Math.hypot(player.x - ch.x, player.z - ch.z);
+          if (dc < bestD && !chests.includes(ch.key)) {
+            bestD = dc;
+            best = { kind: "chest", key: ch.key, territoryId: id, x: ch.x, z: ch.z, gold: ch.gold };
+          }
+        }
+        const sh = islandProps(id).shrine;
+        const ds = Math.hypot(player.x - sh.x, player.z - sh.z) - 0.6;
+        if (ds < bestD) {
+          bestD = ds;
+          best = { kind: "shrine", key: sh.key, territoryId: id, x: sh.x, z: sh.z };
         }
       }
       for (const [key, p] of npcPositions) {
